@@ -1,0 +1,34 @@
+name: gmm
+dim: 2
+control_dim: 2
+horizon: 1.0
+projection: [0, 1]
+source:
+  kind: gmm
+  centers: [[16.0, 0.0], [11.313708, 11.313708], [0.0, 16.0], [-11.313708, 11.313708], [-16.0, 0.0], [-11.313708, -11.313708], [0.0, -16.0], [11.313708, -11.313708]]
+  weights: [0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125]
+  std: 1.0
+target:
+  kind: gmm
+  centers: [[4.0, 0.0], [0.0, 4.0], [-4.0, 0.0], [0.0, -4.0]]
+  weights: [0.25, 0.25, 0.25, 0.25]
+  std: 1.0
+model:
+  num_shooting_nets: 20
+  width: 256
+  depth: 3
+dynamics:
+  drift: {name: zero}
+  control: {name: identity}
+  metric: {name: identity}
+potential:
+  seed: 0
+  linear:
+    - name: gmm_obstacle
+      coefficient: -5.0
+      kwargs:
+        centers: [[6.0, 6.0], [6.0, -6.0], [-6.0, -6.0]]
+        radius: 1.5
+        sharpness: 100.0
+  internal: []
+  interaction: []

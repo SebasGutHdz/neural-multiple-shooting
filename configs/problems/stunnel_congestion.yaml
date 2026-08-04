@@ -1,0 +1,34 @@
+name: stunnel_congestion
+dim: 2
+control_dim: 2
+horizon: 1.0
+projection: [0, 1]
+source:
+  kind: gaussian
+  mean: [-11.0, -1.0]
+  std: 0.5
+  sample_noise: 0.1
+target:
+  kind: gaussian
+  mean: [11.0, 1.0]
+  std: 0.5
+  sample_noise: 0.1
+model:
+  num_shooting_nets: 15
+  width: 64
+  depth: 2
+dynamics:
+  drift: {name: zero}
+  control: {name: identity}
+  metric: {name: identity}
+potential:
+  seed: 0
+  linear:
+    - name: stunnel
+      coefficient: -25.0
+      kwargs: {}
+  internal: []
+  interaction:
+    - name: congestion
+      coefficient: -2.5
+      kwargs: {offset: 1.0}

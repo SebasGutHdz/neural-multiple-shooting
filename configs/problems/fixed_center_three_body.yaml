@@ -1,0 +1,34 @@
+name: fixed_center_three_body
+dim: 4
+control_dim: 4
+horizon: 1.0
+projection: [0, 1]
+source:
+  kind: gaussian
+  mean: [-10.0, 0.0, -5.0, 0.0]
+  std: 0.5
+target:
+  kind: gaussian
+  mean: [0.0, -10.0, 0.0, -5.0]
+  std: 0.5
+model:
+  num_shooting_nets: 10
+  width: 112
+  depth: 2
+dynamics:
+  drift: {name: zero}
+  control: {name: identity}
+  metric: {name: identity}
+potential:
+  seed: 0
+  linear:
+    - name: fixed_center_three_body
+      coefficient: 1.0
+      kwargs:
+        gravitational_constant: 100.0
+        center_mass: 100.0
+        moving_mass: 1.0
+        fixed_position: [0.0, 0.0]
+        softening_epsilon: 0.01
+  internal: []
+  interaction: []

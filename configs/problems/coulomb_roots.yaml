@@ -1,0 +1,33 @@
+name: coulomb_roots
+dim: 12
+control_dim: 12
+horizon: 1.0
+projection: [0, 1]
+source:
+  kind: gaussian
+  mean: [2.0, 0.0, 1.0, 1.7320508, -1.0, 1.7320508, -2.0, 0.0, -1.0, -1.7320508, 1.0, -1.7320508]
+  std: 0.1
+target:
+  kind: gaussian
+  mean: [0.5, 0.8660254, -0.5, 0.8660254, -1.0, 0.0, -0.5, -0.8660254, 0.5, -0.8660254, 1.0, 0.0]
+  std: 0.1
+model:
+  num_shooting_nets: 7
+  width: 32
+  depth: 2
+dynamics:
+  drift: {name: zero}
+  control: {name: identity}
+  metric: {name: identity}
+potential:
+  seed: 0
+  linear:
+    - name: coulomb
+      coefficient: 1.0
+      kwargs:
+        charges: [1.0, 1.0, 2.0, 1.0, -1.0, 1.0]
+        softening_epsilon: 0.01
+        coulomb_constant: 1.0
+        particle_dim: 2
+  internal: []
+  interaction: []

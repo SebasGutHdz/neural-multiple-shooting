@@ -1,0 +1,1 @@
+"""Console entrypoints for NMS."""

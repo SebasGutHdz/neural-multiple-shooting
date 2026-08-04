@@ -1,0 +1,29 @@
+name: asinh
+dim: 1
+control_dim: 1
+horizon: 1.5
+projection: null
+source:
+  kind: gaussian
+  mean: [-1.0]
+  std: 0.60
+target:
+  kind: gaussian
+  mean: [1.20]
+  std: 0.35
+model:
+  num_shooting_nets: 25
+  width: 64
+  depth: 4
+dynamics:
+  drift:
+    name: asinh
+    kwargs: {kappa: 0.7}
+  control: {name: asinh}
+  metric: {name: identity}
+potential:
+  seed: 0
+  linear:
+    - {name: zero, coefficient: 1.0}
+  internal: []
+  interaction: []

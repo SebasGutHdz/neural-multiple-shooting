@@ -1,0 +1,58 @@
+# Neural Multiple-Shooting Density Steering
+
+`NMS` implements neural multiple shooting for nonlinear density steering in
+JAX/Flax NNX. It trains one momentum network per shooting interval, integrates
+the controlled Hamiltonian equations, and minimizes the Lagrangian action plus
+terminal Sinkhorn and shooting-continuity penalties.
+
+The repository is self-contained. It does not import code or load notebooks
+from its parent directory.
+
+## Installation
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.lock
+python -m pip install -e ".[dev]"
+```
+
+`requirements.lock` records the complete runtime closure from the Python 3.13
+reference environment. `pyproject.toml` separately declares portable runtime,
+build, and development constraints.
+
+## Commands
+
+```bash
+nms-list-problems
+nms-train problem=stunnel_congestion
+nms-train problem=asinh train.pilot_steps=10 train.steps=10
+nms-evaluate problem=stunnel_congestion checkpoint_path=/path/to/checkpoint
+pytest
+```
+
+Hydra writes each resolved configuration and environment manifest into its run
+directory. Checkpoints contain parameters, architecture metadata, and training
+histories. Generated runs, checkpoints, and figures are intentionally ignored
+by Git.
+
+## Package map
+
+- `NMS.SteeringFunctions`: controlled dynamics, potentials, and the main
+  `NonlinearDensitySteering` interface.
+- `NMS.ODEs_solver`: general RK4 and restricted separable leapfrog integration.
+- `NMS.models`: the all-trainable `SegmentedMomentumMLP`.
+- `NMS.training`: OT warmup and continuation action-Sinkhorn optimization.
+- `NMS.evaluation`: Wasserstein, solver diagnostics, and plotting.
+- `NMS.problems`: construction of the seven reference problems from YAML.
+
+RK4 is the default and supports general `f`, `G`, and `R`. Leapfrog is available
+only when drift is zero and the controlled metric is constant; incompatible
+problems fail during construction instead of silently using an invalid method.
+
+## Adding a problem
+
+Add a YAML file under `configs/problems`, use registered endpoint distributions,
+dynamics, and potential terms, then add its name and any specialized diagnostic
+to `NMS.problems.registry`. Example notebooks should only load the problem and
+call package APIs; reusable mathematics belongs in `src/NMS`.
