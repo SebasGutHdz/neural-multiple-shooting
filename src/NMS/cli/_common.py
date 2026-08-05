@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from importlib.metadata import PackageNotFoundError, version
 import json
-from pathlib import Path
+import re
 import sys
 from datetime import datetime
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
-from hydra import compose, initialize_config_dir
 import jax
 import numpy as np
+from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 
 from NMS.problems import get_config_dir, load_config
@@ -23,9 +24,31 @@ def compose_cli_config():
         return compose(config_name="train", overrides=sys.argv[1:])
 
 
-def create_run_directory(root="outputs"):
-    timestamp = datetime.now().strftime("%Y-%m-%d/%H-%M-%S-%f")
-    directory = Path(root) / timestamp
+def _safe_path_segment(value):
+    segment = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(value).strip())
+    return segment.strip("-") or "experiment"
+
+
+def experiment_name(config):
+    configured = config.get("experiment", None)
+    if configured:
+        return str(configured)
+    problem = config.get("problem", None)
+    if isinstance(problem, str):
+        return problem
+    if hasattr(problem, "get"):
+        return str(problem.get("name", "experiment"))
+    return "experiment"
+
+
+def create_run_directory(root="outputs", experiment=None):
+    now = datetime.now()
+    directory = (
+        Path(root)
+        / _safe_path_segment(experiment or "experiment")
+        / now.strftime("%Y-%m-%d")
+        / now.strftime("%H-%M-%S-%f")
+    )
     directory.mkdir(parents=True, exist_ok=False)
     return directory
 

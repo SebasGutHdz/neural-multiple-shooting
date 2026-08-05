@@ -2,24 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 import jax.numpy as jnp
 from jax import random
 from omegaconf import DictConfig, OmegaConf
 
-from NMS.SteeringFunctions.controls import (
-    AccelerationControl,
-    AsinhControl,
-    IdentityControl,
-    ScalarControl,
-)
-from NMS.SteeringFunctions.drifts import AsinhDrift, DoubleIntegratorDrag, ZeroDrift
-from NMS.SteeringFunctions.metrics import IdentityMetric, StateDependentScalarMetric
-from NMS.SteeringFunctions.nonlinear_density_steering import NonlinearDensitySteering
-from NMS.SteeringFunctions.potential import Potential
 from NMS.config import (
     ModelConfig,
     OptimizerConfig,
@@ -30,7 +21,16 @@ from NMS.config import (
     TrainConfig,
     WarmupConfig,
 )
-
+from NMS.SteeringFunctions.controls import (
+    AccelerationControl,
+    AsinhControl,
+    IdentityControl,
+    ScalarControl,
+)
+from NMS.SteeringFunctions.drifts import AsinhDrift, DoubleIntegratorDrag, ZeroDrift
+from NMS.SteeringFunctions.metrics import IdentityMetric, StateDependentScalarMetric
+from NMS.SteeringFunctions.nonlinear_density_steering import NonlinearDensitySteering
+from NMS.SteeringFunctions.potential import Potential
 
 PROBLEM_NAMES = (
     "asinh",
@@ -98,7 +98,7 @@ def _dynamics(config, dim, control_dim):
     metric = config.get("metric", {"name": "identity"})
     drift_name, drift_kwargs = drift["name"], drift.get("kwargs", {})
     control_name, control_kwargs = control["name"], control.get("kwargs", {})
-    metric_name, metric_kwargs = metric["name"], metric.get("kwargs", {})
+    metric_name, _metric_kwargs = metric["name"], metric.get("kwargs", {})
     drifts = {
         "zero": lambda: ZeroDrift(dim),
         "asinh": lambda: AsinhDrift(**drift_kwargs),

@@ -34,7 +34,7 @@ class Potential:
         return WeightedTerm(float(config.coefficient), builder(config.name, **config.kwargs))
 
     @classmethod
-    def from_config(cls, config: PotentialConfig) -> "Potential":
+    def from_config(cls, config: PotentialConfig) -> Potential:
         return cls(
             linear=tuple(cls._weighted(term, build_linear_potential) for term in config.linear),
             internal=tuple(cls._weighted(term, build_internal_potential) for term in config.internal),
@@ -45,7 +45,7 @@ class Potential:
         )
 
     @classmethod
-    def zero(cls) -> "Potential":
+    def zero(cls) -> Potential:
         return cls(linear=(WeightedTerm(1.0, ZeroPotential()),))
 
     def _key(self, key):

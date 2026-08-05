@@ -1,6 +1,6 @@
+from .animate import save_particle_evolution
 from .diagnostics import evaluate_steering, solver_diagnostics
 from .metrics import empirical_w2_exact
-from .animate import save_particle_evolution
 from .plotting import plot_endpoints, plot_flow, plot_history, save_evaluation_plots
 
 __all__ = [

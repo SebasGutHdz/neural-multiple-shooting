@@ -92,9 +92,10 @@ class SolverConfig:
 
 @dataclass(frozen=True)
 class TrainConfig:
-    steps: int = 15_000
-    pilot_steps: int = 7_500
+    epochs: int = 1_834
+    total_data: int = 5_120
     batch_size: int = 1_024
+    test_fraction: float = 0.2
     optimizer: OptimizerConfig = field(default_factory=OptimizerConfig)
     sinkhorn: SinkhornConfig = field(default_factory=SinkhornConfig)
     solver: SolverConfig = field(default_factory=SolverConfig)
@@ -105,10 +106,18 @@ class TrainConfig:
     log_every: int = 100
 
     def __post_init__(self) -> None:
-        _positive("training steps", self.steps)
-        _positive("pilot_steps", self.pilot_steps)
+        _positive("training epochs", self.epochs)
+        _positive("total_data", self.total_data)
         _positive("training batch_size", self.batch_size)
         _positive("log_every", self.log_every)
+        if not 0.0 < self.test_fraction < 1.0:
+            raise ValueError("test_fraction must lie in (0, 1)")
+        train_count = int(self.total_data * (1.0 - self.test_fraction))
+        test_count = self.total_data - train_count
+        if train_count <= 0 or test_count <= 0:
+            raise ValueError("total_data and test_fraction must produce nonempty splits")
+        if train_count < self.batch_size:
+            raise ValueError("training data must contain at least one full batch")
         for name in (
             "potential_continuation_fraction",
             "dynamics_continuation_fraction",
@@ -144,21 +153,41 @@ class VisualizationConfig:
 
 
 @dataclass(frozen=True)
+class EvaluationConfig:
+    n_samples: int = 1_024
+    metrics_every: int = 25
+    plot_every: int = 100
+
+    def __post_init__(self) -> None:
+        _positive("evaluation n_samples", self.n_samples)
+        _positive("metrics_every", self.metrics_every)
+        _positive("plot_every", self.plot_every)
+
+
+@dataclass(frozen=True)
 class CheckpointConfig:
     directory: str = "outputs/checkpoints"
     save_every: int = 1_000
     keep: int = 3
+    resume_path: str | None = None
+
+    def __post_init__(self) -> None:
+        _positive("checkpoint save_every", self.save_every)
+        if self.keep < 0:
+            raise ValueError("checkpoint keep cannot be negative")
 
 
 @dataclass(frozen=True)
 class ExperimentConfig:
     problem: str = "double_integrator_drag"
+    experiment: str | None = None
     data: DataConfig = field(default_factory=DataConfig)
     model: ModelConfig = field(default_factory=ModelConfig)
     warmup: WarmupConfig = field(default_factory=WarmupConfig)
     train: TrainConfig = field(default_factory=TrainConfig)
     potential: PotentialConfig = field(default_factory=PotentialConfig)
     visualization: VisualizationConfig = field(default_factory=VisualizationConfig)
+    evaluation: EvaluationConfig = field(default_factory=EvaluationConfig)
     checkpoint: CheckpointConfig = field(default_factory=CheckpointConfig)
 
     def to_dict(self) -> dict[str, Any]:

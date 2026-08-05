@@ -26,7 +26,7 @@ build, and development constraints.
 ```bash
 nms-list-problems
 nms-train problem=stunnel_congestion
-nms-train problem=asinh train.pilot_steps=10 train.steps=10
+nms-train problem=asinh train.epochs=10 train.total_data=128 train.batch_size=32
 nms-evaluate problem=stunnel_congestion checkpoint_path=/path/to/checkpoint
 pytest
 ```

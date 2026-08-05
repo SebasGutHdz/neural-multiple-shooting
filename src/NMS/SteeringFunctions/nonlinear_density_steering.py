@@ -6,15 +6,15 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from flax import serialization
 import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
+from flax import serialization
 from jax import random
 
-from NMS.ODEs_solver import LeapfrogSolver, PhaseState, build_solver
 from NMS.config import ModelConfig, SolverConfig, TrainConfig, WarmupConfig
 from NMS.models import SegmentedMomentumMLP
+from NMS.ODEs_solver import LeapfrogSolver, PhaseState, build_solver
 
 from .controls import IdentityControl
 from .drifts import ZeroDrift
@@ -71,7 +71,7 @@ class NonlinearDensitySteering:
         self.model_config = model_config or ModelConfig()
         self.warmup_config = warmup_config or WarmupConfig()
         self.train_config = train_config or TrainConfig()
-        solver_name = solver.name if isinstance(solver, SolverConfig) else solver
+        solver_name = getattr(solver, "name", solver)
         self.solver = build_solver(solver_name)
         self.seed = int(seed)
         self.key = random.PRNGKey(self.seed)
@@ -410,10 +410,21 @@ class NonlinearDensitySteering:
 
         return warm_start(self)
 
-    def fit(self, *, full: bool = True):
+    def fit(
+        self,
+        *,
+        output_dir=None,
+        evaluation_config=None,
+        checkpoint_config=None,
+    ):
         from NMS.training.trainer import fit
 
-        return fit(self, full=full)
+        return fit(
+            self,
+            output_dir=output_dir,
+            evaluation_config=evaluation_config,
+            checkpoint_config=checkpoint_config,
+        )
 
     def evaluate(self, n_samples: int = 1_024, *, key=None):
         from NMS.evaluation.diagnostics import evaluate_steering

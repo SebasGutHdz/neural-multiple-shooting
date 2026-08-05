@@ -1,13 +1,9 @@
 """Neural multiple-shooting density steering."""
 
-from .SteeringFunctions.nonlinear_density_steering import (
-    NonlinearDensitySteering,
-    Trajectory,
-)
-from .SteeringFunctions.potential import Potential, WeightedTerm
 from .config import (
     CheckpointConfig,
     DataConfig,
+    EvaluationConfig,
     ExperimentConfig,
     ModelConfig,
     OptimizerConfig,
@@ -21,12 +17,18 @@ from .config import (
 )
 from .models import SegmentedMomentumMLP
 from .problems import load_problem
+from .SteeringFunctions.nonlinear_density_steering import (
+    NonlinearDensitySteering,
+    Trajectory,
+)
+from .SteeringFunctions.potential import Potential, WeightedTerm
 
 __version__ = "0.1.0"
 
 __all__ = [
     "CheckpointConfig",
     "DataConfig",
+    "EvaluationConfig",
     "ExperimentConfig",
     "ModelConfig",
     "NonlinearDensitySteering",

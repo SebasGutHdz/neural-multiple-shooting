@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import flax.nnx as nnx
 import jax.numpy as jnp
-from jax import random
 import optax
+from jax import random
 
 
 def warmup_path_and_target(x0, displacement, key, horizon, bridge_std=0.0):
