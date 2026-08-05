@@ -41,7 +41,7 @@ def warm_start(steering):
             displacement,
             key_step,
             steering.horizon,
-            config.bridge_std,
+            bridge_std=config.bridge_std,
         )
         steering.warmup_history.append(float(loss))
     return steering.warmup_history

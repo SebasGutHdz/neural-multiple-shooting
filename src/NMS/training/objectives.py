@@ -36,7 +36,13 @@ def momentum_warmup_loss(model, x0, displacement, key, horizon, bridge_std=0.0):
     return jnp.mean(jnp.sum((prediction - target) ** 2, axis=-1))
 
 
+@nnx.jit(static_argnames=("bridge_std",))
 def momentum_warmup_step(model, optimizer, x0, displacement, key, horizon, bridge_std=0.0):
+    """Run one compiled warmup update with a static bridge-noise scale.
+
+    The first call for each model shape and ``bridge_std`` value includes JAX
+    compilation; subsequent calls reuse the compiled update.
+    """
     loss, gradients = nnx.value_and_grad(
         momentum_warmup_loss, argnums=nnx.DiffState(0, nnx.Param)
     )(model, x0, displacement, key, horizon, bridge_std)
@@ -51,6 +57,7 @@ def momentum_continuity_penalty(trajectory):
     return 0.5 * jnp.mean(jnp.sum((left - right) ** 2, axis=-1))
 
 
+@nnx.jit(static_argnames=("steering", "n_sub_steps"))
 def action_sinkhorn_step(
     model,
     optimizer,
@@ -64,6 +71,11 @@ def action_sinkhorn_step(
     steering,
     n_sub_steps,
 ):
+    """Run one compiled continuation update for a fixed steering setup.
+
+    ``steering`` and ``n_sub_steps`` define the compiled objective structure.
+    The first call for each static setup and array shape includes compilation.
+    """
     def loss_fn(trainable_model):
         return steering.objective(
             trainable_model,

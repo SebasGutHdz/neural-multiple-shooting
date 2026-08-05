@@ -14,7 +14,7 @@ warmup:
     weight_decay: 0.0
 
 train:
-  steps: 15000
+  steps: 7500
   pilot_steps: 1500
   batch_size: 1024
   optimizer:
