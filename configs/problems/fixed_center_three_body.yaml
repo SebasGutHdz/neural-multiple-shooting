@@ -13,8 +13,8 @@ target:
   std: 0.5
 model:
   num_shooting_nets: 10
-  width: 112
-  depth: 2
+  width: 32
+  depth: 3
 dynamics:
   drift: {name: zero}
   control: {name: identity}

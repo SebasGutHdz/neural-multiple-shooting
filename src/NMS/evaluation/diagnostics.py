@@ -70,7 +70,9 @@ def evaluate_steering(
         dynamics_scale=dynamics_scale,
         key=key_rollout,
     )
-    w2_squared, w2 = empirical_w2_exact(trajectory.x_final, target)
+    w2_squared, w2 = empirical_w2_exact(
+        trajectory.x_final, target, endpoint_geometry=steering.endpoint_geometry
+    )
     kinetic, potential, action = steering.trajectory_action(
         trajectory, potential_scale, dynamics_scale
     )

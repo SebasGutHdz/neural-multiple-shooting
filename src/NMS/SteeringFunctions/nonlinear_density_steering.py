@@ -18,6 +18,7 @@ from NMS.ODEs_solver import LeapfrogSolver, PhaseState, build_solver
 
 from .controls import IdentityControl
 from .drifts import ZeroDrift
+from .endpoint_geometry import EuclideanEndpointGeometry
 from .metrics import IdentityMetric
 from .potential import Potential
 
@@ -52,6 +53,7 @@ class NonlinearDensitySteering:
         R=None,
         f=None,
         G=None,
+        endpoint_geometry=None,
         model_config: ModelConfig | None = None,
         warmup_config: WarmupConfig | None = None,
         train_config: TrainConfig | None = None,
@@ -68,6 +70,9 @@ class NonlinearDensitySteering:
         self.f = ZeroDrift(self.dim) if f is None else f
         self.G = IdentityControl(self.dim, self.control_dim) if G is None else G
         self.R = IdentityMetric(self.control_dim) if R is None else R
+        self.endpoint_geometry = (
+            EuclideanEndpointGeometry() if endpoint_geometry is None else endpoint_geometry
+        )
         self.model_config = model_config or ModelConfig()
         self.warmup_config = warmup_config or WarmupConfig()
         self.train_config = train_config or TrainConfig()
@@ -147,6 +152,16 @@ class NonlinearDensitySteering:
         self.drift(0.0, x)
         self.G_matrix(0.0, x)
         self.R_matrix(0.0, x)
+        endpoint_cost = jnp.asarray(self.endpoint_geometry.cost_matrix(x, y))
+        endpoint_displacement = jnp.asarray(
+            self.endpoint_geometry.pairwise_displacement(x, y)
+        )
+        if endpoint_cost.shape != (2, 2):
+            raise ValueError("endpoint cost matrix must have shape (source, target)")
+        if endpoint_displacement.shape != (2, 2, self.dim):
+            raise ValueError(
+                "endpoint pairwise displacement must have shape (source, target, dim)"
+            )
         values, gradients = self.potential(x), self.potential.grad(x)
         if values.shape != x.shape[:-1] or gradients.shape != x.shape:
             raise ValueError("potential value/gradient does not preserve the particle batch")
@@ -388,7 +403,10 @@ class NonlinearDensitySteering:
             trajectory, potential_scale, dynamics_scale
         )
         terminal = sinkhorn_divergence(
-            trajectory.x_final, target, self.train_config.sinkhorn
+            trajectory.x_final,
+            target,
+            self.train_config.sinkhorn,
+            endpoint_geometry=self.endpoint_geometry,
         )
         continuity = momentum_continuity_penalty(trajectory)
         terminal_penalty = terminal_weight * terminal
@@ -443,6 +461,7 @@ class NonlinearDensitySteering:
             "control_dim": self.control_dim,
             "horizon": self.horizon,
             "solver": self.solver.name,
+            "endpoint_geometry": self.endpoint_geometry.name,
             "model": {
                 "num_shooting_nets": self.model_config.num_shooting_nets,
                 "width": self.model_config.width,
@@ -468,7 +487,13 @@ class NonlinearDensitySteering:
         path = Path(path)
         metadata = json.loads((path / "metadata.json").read_text())
         expected = self._checkpoint_metadata()
-        mismatches = {key: (expected[key], metadata.get(key)) for key in expected if expected[key] != metadata.get(key)}
+        checkpoint_geometry = metadata.get("endpoint_geometry", "squared_euclidean")
+        actual = metadata | {"endpoint_geometry": checkpoint_geometry}
+        mismatches = {
+            key: (expected[key], actual.get(key))
+            for key in expected
+            if expected[key] != actual.get(key)
+        }
         if mismatches:
             raise ValueError(f"incompatible checkpoint: {mismatches}")
         template = nnx.state(self.model, nnx.Param)

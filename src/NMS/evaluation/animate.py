@@ -38,6 +38,13 @@ def _flatten(value):
     return np.asarray(value).reshape((-1, 2))
 
 
+def _set_projected_limits(ax, low, high):
+    ax.set(
+        xlim=(low[0], high[0]),
+        ylim=(low[1], high[1]),
+    )
+
+
 def _draw_background(ax, data):
     if data is None:
         return []
@@ -126,7 +133,7 @@ def save_particle_evolution(
                 points = _flatten(plotted[frame])
                 ax.scatter(*points.T, c=colors, s=PUBLICATION_GIF_CURRENT_MARKER_SIZE,
                            alpha=0.9, zorder=5)
-                ax.set(xlim=low, ylim=high)
+                _set_projected_limits(ax, low, high)
                 _set_labels(ax, projection, descriptor)
                 _style_axis(ax, f"t={times_np[frame]:.3f}")
         try:
@@ -198,7 +205,7 @@ def save_particle_evolution(
                                  s=PUBLICATION_GIF_CURRENT_MARKER_SIZE, alpha=0.9,
                                  zorder=5, label=r"$Z_t$")
             text = ax.text(0.02, 0.98, "", transform=ax.transAxes, va="top", zorder=6)
-            ax.set(xlim=low, ylim=high)
+            _set_projected_limits(ax, low, high)
             _set_labels(ax, projection, descriptor)
             _style_axis(ax, "Particle evolution")
             _style_legend(ax)

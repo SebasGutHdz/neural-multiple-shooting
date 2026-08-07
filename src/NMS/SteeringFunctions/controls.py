@@ -45,6 +45,32 @@ class AccelerationControl:
         return jnp.broadcast_to(matrix, x.shape[:-1] + matrix.shape)
 
 
+class UnicycleControl:
+    """Control matrix for states ordered as ``(theta, x1, x2)``."""
+
+    is_constant = False
+
+    def __call__(self, t, x):
+        del t
+        x = jnp.asarray(x)
+        if x.ndim == 0 or x.shape[-1] != 3:
+            raise ValueError(
+                "UnicycleControl requires states with final dimension 3 "
+                "ordered as (theta, x1, x2)"
+            )
+        theta = x[..., 0]
+        zeros = jnp.zeros_like(theta)
+        ones = jnp.ones_like(theta)
+        return jnp.stack(
+            (
+                jnp.stack((ones, zeros), axis=-1),
+                jnp.stack((zeros, jnp.cos(theta)), axis=-1),
+                jnp.stack((zeros, jnp.sin(theta)), axis=-1),
+            ),
+            axis=-2,
+        )
+
+
 class ScalarControl:
     is_constant = True
 

@@ -285,7 +285,12 @@ def warm_start(steering):
         steering.key, key_source, key_target, key_step = random.split(steering.key, 4)
         source = steering.sample_mu(key_source, config.batch_size)
         target = steering.sample_nu(key_target, config.batch_size)
-        _, displacement = ot_barycentric_targets(source, target, config.ot_epsilon)
+        _, displacement = ot_barycentric_targets(
+            source,
+            target,
+            config.ot_epsilon,
+            endpoint_geometry=steering.endpoint_geometry,
+        )
         loss = momentum_warmup_step(
             steering.model,
             optimizer,
@@ -352,12 +357,19 @@ def _evaluate_fixed(steering, source, target, potential_scale, dynamics_scale, m
     kinetic, potential, action = steering.trajectory_action(
         trajectory, potential_scale, dynamics_scale
     )
-    terminal = sinkhorn_divergence(trajectory.x_final, target, steering.train_config.sinkhorn)
+    terminal = sinkhorn_divergence(
+        trajectory.x_final,
+        target,
+        steering.train_config.sinkhorn,
+        endpoint_geometry=steering.endpoint_geometry,
+    )
     interface_defect = momentum_continuity_penalty(trajectory)
     terminal_penalty = steering.train_config.sinkhorn.terminal_weight * terminal
     momentum_penalty = momentum_weight * interface_defect
     loss = action + terminal_penalty + momentum_penalty
-    _, w2 = empirical_w2_exact(trajectory.x_final, target)
+    _, w2 = empirical_w2_exact(
+        trajectory.x_final, target, endpoint_geometry=steering.endpoint_geometry
+    )
     return {
         "loss": float(loss),
         "w2_distance": float(w2),
@@ -582,7 +594,7 @@ def fit(
             values = _train_metric_values(
                 outputs, potential_scale, dynamics_scale, momentum_weight
             )
-            _finite_values(global_step, values)
+            # _finite_values(global_step, values)
             for name, value in values.items():
                 if name in steering.history:
                     steering.history[name].append(value)

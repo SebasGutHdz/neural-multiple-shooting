@@ -26,8 +26,13 @@ from NMS.SteeringFunctions.controls import (
     AsinhControl,
     IdentityControl,
     ScalarControl,
+    UnicycleControl,
 )
 from NMS.SteeringFunctions.drifts import AsinhDrift, DoubleIntegratorDrag, ZeroDrift
+from NMS.SteeringFunctions.endpoint_geometry import (
+    EuclideanEndpointGeometry,
+    UnicycleEndpointGeometry,
+)
 from NMS.SteeringFunctions.metrics import IdentityMetric, StateDependentScalarMetric
 from NMS.SteeringFunctions.nonlinear_density_steering import NonlinearDensitySteering
 from NMS.SteeringFunctions.potential import Potential
@@ -39,6 +44,7 @@ PROBLEM_NAMES = (
     "fixed_center_three_body",
     "gmm",
     "stunnel_congestion",
+    "unicycle",
     "vneck_entropy",
 )
 
@@ -54,6 +60,7 @@ class ProblemDefinition:
     f: Any
     G: Any
     R: Any
+    endpoint_geometry: Any
     potential: Potential
     diagnostics: Any
     projection: tuple[int, int] | None
@@ -89,6 +96,38 @@ def _sampler(spec: Mapping[str, Any], dim: int):
             return centers[indices] + std * random.normal(key_noise, (n, dim))
 
         return sample
+    if kind == "uniform_ball_mixture":
+        centers = jnp.asarray(spec["centers"], dtype=jnp.float32)
+        if centers.ndim != 2 or centers.shape[0] == 0 or centers.shape[1] != dim:
+            raise ValueError(
+                f"uniform-ball centers must have shape (components, {dim}); "
+                f"got {centers.shape}"
+            )
+        radius = float(spec["radius"])
+        if radius <= 0.0:
+            raise ValueError("uniform-ball radius must be positive")
+        weights = jnp.asarray(
+            spec.get("weights", [1.0 / len(centers)] * len(centers)),
+            dtype=jnp.float32,
+        )
+        if weights.shape != (centers.shape[0],):
+            raise ValueError("uniform-ball weights must match the number of centers")
+        if bool(jnp.any(weights < 0.0)) or float(jnp.sum(weights)) <= 0.0:
+            raise ValueError("uniform-ball weights must be nonnegative with positive sum")
+        weights = weights / jnp.sum(weights)
+
+        def sample(key, n):
+            key_mode, key_direction, key_radius = random.split(key, 3)
+            indices = random.categorical(key_mode, jnp.log(weights), shape=(n,))
+            direction = random.normal(key_direction, (n, dim))
+            norm = jnp.linalg.norm(direction, axis=-1, keepdims=True)
+            direction = direction / jnp.maximum(
+                norm, jnp.finfo(direction.dtype).tiny
+            )
+            radial = radius * random.uniform(key_radius, (n,)) ** (1.0 / dim)
+            return centers[indices] + radial[:, None] * direction
+
+        return sample
     raise ValueError(f"unknown endpoint distribution {kind!r}")
 
 
@@ -109,6 +148,7 @@ def _dynamics(config, dim, control_dim):
         "asinh": AsinhControl,
         "acceleration": lambda: AccelerationControl(**control_kwargs),
         "scalar": ScalarControl,
+        "unicycle": UnicycleControl,
     }
     metrics = {
         "identity": lambda: IdentityMetric(control_dim),
@@ -118,6 +158,18 @@ def _dynamics(config, dim, control_dim):
         return drifts[drift_name](), controls[control_name](), metrics[metric_name]()
     except KeyError as error:
         raise ValueError(f"unknown dynamics component {error.args[0]!r}") from error
+
+
+def _endpoint_geometry(config):
+    name = config.get("name", "squared_euclidean")
+    geometries = {
+        "squared_euclidean": EuclideanEndpointGeometry,
+        "unicycle_s1_r2": UnicycleEndpointGeometry,
+    }
+    try:
+        return geometries[name]()
+    except KeyError as error:
+        raise ValueError(f"unknown endpoint geometry {name!r}") from error
 
 
 def _potential(config):
@@ -193,6 +245,7 @@ def build_problem(config) -> ProblemDefinition:
         f,
         G,
         R,
+        _endpoint_geometry(config.get("endpoint_geometry", {})),
         _potential(config.get("potential", {})),
         _diagnostic_function(name, config),
         projection,
@@ -222,6 +275,7 @@ def build_steering(config) -> NonlinearDensitySteering:
         f=problem.f,
         G=problem.G,
         R=problem.R,
+        endpoint_geometry=problem.endpoint_geometry,
         model_config=ModelConfig(**dict(config["problem"]["model"])),
         warmup_config=WarmupConfig(**warmup_data),
         train_config=TrainConfig(**train_data),

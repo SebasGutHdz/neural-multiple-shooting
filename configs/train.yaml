@@ -15,7 +15,7 @@ warmup:
     weight_decay: 0.0
 
 train:
-  epochs: 1500
+  epochs: 2500
   total_data: 5000
   batch_size: 1024
   test_fraction: 0.2
@@ -26,7 +26,7 @@ train:
   sinkhorn:
     epsilon: 0.01
     max_iterations: 100
-    terminal_weight: 250.0
+    terminal_weight: 150.0
   solver:
     name: rk4
     n_sub_steps: 15

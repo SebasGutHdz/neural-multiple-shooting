@@ -1,5 +1,15 @@
-from .controls import AccelerationControl, AsinhControl, IdentityControl, ScalarControl
+from .controls import (
+    AccelerationControl,
+    AsinhControl,
+    IdentityControl,
+    ScalarControl,
+    UnicycleControl,
+)
 from .drifts import AsinhDrift, DoubleIntegratorDrag, ZeroDrift
+from .endpoint_geometry import (
+    EuclideanEndpointGeometry,
+    UnicycleEndpointGeometry,
+)
 from .linear_potentials import (
     FixedCenterThreeBodyPotential,
     GMMObstacle,
@@ -16,6 +26,7 @@ __all__ = [
     "AsinhControl",
     "AsinhDrift",
     "DoubleIntegratorDrag",
+    "EuclideanEndpointGeometry",
     "FixedCenterThreeBodyPotential",
     "GMMObstacle",
     "IdentityControl",
@@ -25,6 +36,8 @@ __all__ = [
     "SmoothCoulombPotential",
     "StateDependentScalarMetric",
     "STunnelObstacle",
+    "UnicycleControl",
+    "UnicycleEndpointGeometry",
     "VNeckObstacle",
     "WeightedTerm",
     "ZeroDrift",

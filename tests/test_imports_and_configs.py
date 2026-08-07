@@ -19,7 +19,7 @@ def test_public_modules_import():
 
 
 def test_all_problem_configs_load():
-    assert len(PROBLEM_NAMES) == 7
+    assert len(PROBLEM_NAMES) == 8
     for name in PROBLEM_NAMES:
         problem = build_problem(load_config(name).problem)
         assert problem.name == name
@@ -40,7 +40,7 @@ def test_repository_has_no_parent_dependencies():
 def test_example_notebooks_are_clean_json():
     examples = Path(__file__).parents[1] / "examples"
     notebooks = sorted(examples.glob("*.ipynb"))
-    assert len(notebooks) == 7
+    assert len(notebooks) == 8
     for path in notebooks:
         notebook = json.loads(path.read_text())
         for index, cell in enumerate(notebook["cells"]):

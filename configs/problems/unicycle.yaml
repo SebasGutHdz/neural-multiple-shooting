@@ -1,0 +1,30 @@
+name: unicycle
+dim: 3
+control_dim: 2
+horizon: 1.0
+projection: [1, 2]
+endpoint_geometry: {name: unicycle_s1_r2}
+source:
+  kind: uniform_ball_mixture
+  centers: [[0.0, 0.1, 0.5]]
+  weights: [1.0]
+  radius: 0.1
+target:
+  kind: uniform_ball_mixture
+  centers: [[0.0, 0.9, 0.1], [0.0, 0.9, 0.9]]
+  weights: [0.5, 0.5]
+  radius: 0.1
+model:
+  num_shooting_nets: 5
+  width: 128
+  depth: 3
+dynamics:
+  drift: {name: zero}
+  control: {name: unicycle}
+  metric: {name: identity}
+potential:
+  seed: 0
+  linear:
+    - {name: zero, coefficient: 1.0}
+  internal: []
+  interaction: []
