@@ -1,6 +1,31 @@
-import jax.numpy as jnp
+from pathlib import Path
 
-from NMS.ODEs_solver import LeapfrogSolver, PhaseState, RK4Solver
+import jax.numpy as jnp
+from omegaconf import OmegaConf
+
+from NMS.config import SolverConfig
+from NMS.ODEs_solver import EulerSolver, LeapfrogSolver, PhaseState, RK4Solver, build_solver
+
+
+def test_euler_is_default_and_rk4_remains_selectable():
+    config = OmegaConf.load(Path(__file__).parents[1] / "configs" / "train.yaml")
+    assert config.problem is None
+    assert config.train.solver.name == "euler"
+    assert SolverConfig().name == "euler"
+    assert build_solver("rk4").name == "rk4"
+
+
+def test_euler_step():
+    solver = EulerSolver()
+    initial = PhaseState(jnp.asarray([1.0, 2.0]), jnp.asarray([3.0, 4.0]))
+
+    def rhs(t, state, *, scale):
+        return scale * state.position + t, scale * state.momentum - t
+
+    result = solver.step(rhs, initial, 0.5, 0.25, scale=2.0)
+
+    assert jnp.allclose(result.position, jnp.asarray([1.625, 3.125]))
+    assert jnp.allclose(result.momentum, jnp.asarray([4.375, 5.875]))
 
 
 def test_rk4_fourth_order_convergence():

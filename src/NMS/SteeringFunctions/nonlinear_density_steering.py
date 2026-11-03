@@ -57,7 +57,7 @@ class NonlinearDensitySteering:
         model_config: ModelConfig | None = None,
         warmup_config: WarmupConfig | None = None,
         train_config: TrainConfig | None = None,
-        solver: str | SolverConfig = "rk4",
+        solver: str | SolverConfig = "euler",
         seed: int = 0,
         projection: tuple[int, int] | None = (0, 1),
     ):

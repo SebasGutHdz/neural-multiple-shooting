@@ -237,7 +237,7 @@ def test_registered_unicycle_problem_builds_expected_steering():
     assert isinstance(steering.f, ZeroDrift)
     assert isinstance(steering.G, UnicycleControl)
     assert isinstance(steering.endpoint_geometry, UnicycleEndpointGeometry)
-    assert steering.solver.name == "rk4"
+    assert steering.solver.name == "euler"
     assert source.shape == target.shape == (16, 3)
     assert jnp.all(jnp.isfinite(source))
     assert jnp.all(jnp.isfinite(target))

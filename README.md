@@ -40,15 +40,23 @@ by Git.
 
 - `NMS.SteeringFunctions`: controlled dynamics, potentials, and the main
   `NonlinearDensitySteering` interface.
-- `NMS.ODEs_solver`: general RK4 and restricted separable leapfrog integration.
+- `NMS.ODEs_solver`: general Euler and RK4, plus restricted separable leapfrog
+  integration.
 - `NMS.models`: the all-trainable `SegmentedMomentumMLP`.
 - `NMS.training`: OT warmup and continuation action-Sinkhorn optimization.
 - `NMS.evaluation`: Wasserstein, solver diagnostics, and plotting.
-- `NMS.problems`: construction of the seven reference problems from YAML.
+- `NMS.problems`: construction of the eight reference problems from YAML.
 
-RK4 is the default and supports general `f`, `G`, and `R`. Leapfrog is available
+Euler is the default and supports general `f`, `G`, and `R`. Select RK4 with
+`train.solver.name=rk4` when its higher accuracy is needed. Leapfrog is available
 only when drift is zero and the controlled metric is constant; incompatible
 problems fail during construction instead of silently using an invalid method.
+
+Warmup uses exact discrete OT by default to form momentum targets. Main training
+uses a dense, debiased Sinkhorn divergence for terminal matching. For larger
+evaluations, `NMS.training.transport.sinkhorn_divergence` accepts
+`online_batch_size` to compute pairwise costs in blocks without materializing
+the full cost matrix. This option does not check Sinkhorn convergence.
 
 ## Adding a problem
 

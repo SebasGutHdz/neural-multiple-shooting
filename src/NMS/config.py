@@ -81,11 +81,11 @@ class SinkhornConfig:
 
 @dataclass(frozen=True)
 class SolverConfig:
-    name: str = "rk4"
+    name: str = "euler"
     n_sub_steps: int = 15
 
     def __post_init__(self) -> None:
-        if self.name not in {"rk4", "leapfrog"}:
+        if self.name not in {"euler", "rk4", "leapfrog"}:
             raise ValueError(f"unknown solver {self.name!r}")
         _positive("n_sub_steps", self.n_sub_steps)
 

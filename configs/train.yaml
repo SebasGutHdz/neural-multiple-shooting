@@ -1,4 +1,5 @@
-problem: double_integrator_drag
+# Select the problem for each run, for example problem=asinh.
+problem: null
 experiment: null
 seed: 0
 checkpoint_path: null
@@ -28,7 +29,7 @@ train:
     max_iterations: 100
     terminal_weight: 150.0
   solver:
-    name: rk4
+    name: euler
     n_sub_steps: 15
   momentum_weight_start: 0.1
   momentum_weight_end: 10.0

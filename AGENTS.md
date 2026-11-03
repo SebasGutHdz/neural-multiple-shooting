@@ -32,7 +32,7 @@ a potential must update both its value and variational gradient.
 ## Invariants
 
 - Never import from the parent repository or dynamically load notebook cells.
-- RK4 is the universal default. Leapfrog must reject nonseparable dynamics.
+- euler is the universal default. Leapfrog must reject nonseparable dynamics.
 - Random ensemble potentials receive explicit keys and remain reproducible.
 - Public sampling functions return `(batch, dim)` arrays.
 - Plotting returns figure/axes and does not call `show()` or save implicitly.
