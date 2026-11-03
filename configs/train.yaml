@@ -4,6 +4,18 @@ experiment: null
 seed: 0
 checkpoint_path: null
 
+# Optional model overrides are merged into the selected problem's model.
+model:
+  architecture: null
+  num_shooting_nets: null
+  width: null
+  depth: null
+  body_width: null
+  body_depth: null
+  head_width: null
+  head_depth: null
+  train_body_during_main: null
+
 warmup:
   enabled: true
   steps: 500

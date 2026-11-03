@@ -15,7 +15,7 @@ from .config import (
     VisualizationConfig,
     WarmupConfig,
 )
-from .models import SegmentedMomentumMLP
+from .models import MultiHeadMomentumMLP, SegmentedMomentumMLP
 from .problems import load_problem
 from .SteeringFunctions.nonlinear_density_steering import (
     NonlinearDensitySteering,
@@ -31,6 +31,7 @@ __all__ = [
     "EvaluationConfig",
     "ExperimentConfig",
     "ModelConfig",
+    "MultiHeadMomentumMLP",
     "NonlinearDensitySteering",
     "OptimizerConfig",
     "Potential",

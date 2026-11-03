@@ -38,6 +38,21 @@ by Git.
 
 ## Package map
 
+This experimental branch also provides a shared-body, multi-head momentum model.
+Select it per run while keeping the independent model as the default:
+
+```bash
+nms-train problem=asinh model.architecture=multi_head \
+  model.body_width=64 model.body_depth=2 \
+  model.head_width=32 model.head_depth=1 \
+  model.train_body_during_main=false
+```
+
+Warmup trains the body and all heads. Main training freezes the body when
+`train_body_during_main=false` and warmup completed; otherwise it trains all
+model parameters. Checkpoints record the selected model structure and parameter
+partition.
+
 - `NMS.SteeringFunctions`: controlled dynamics, potentials, and the main
   `NonlinearDensitySteering` interface.
 - `NMS.ODEs_solver`: general Euler and RK4, plus restricted separable leapfrog

@@ -57,7 +57,7 @@ def momentum_continuity_penalty(trajectory):
     return 0.5 * jnp.mean(jnp.sum((left - right) ** 2, axis=-1))
 
 
-@nnx.jit(static_argnames=("steering", "n_sub_steps"))
+@nnx.jit(static_argnames=("steering", "n_sub_steps", "wrt"))
 def action_sinkhorn_step(
     model,
     optimizer,
@@ -70,6 +70,7 @@ def action_sinkhorn_step(
     *,
     steering,
     n_sub_steps,
+    wrt=nnx.Param,
 ):
     """Run one compiled continuation update for a fixed steering setup.
 
@@ -89,7 +90,7 @@ def action_sinkhorn_step(
         )
 
     (loss, auxiliary), gradients = nnx.value_and_grad(
-        loss_fn, argnums=nnx.DiffState(0, nnx.Param), has_aux=True
+        loss_fn, argnums=nnx.DiffState(0, wrt), has_aux=True
     )(model)
     gradient_norm = optax.global_norm(gradients)
     optimizer.update(model, gradients)

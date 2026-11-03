@@ -1,3 +1,15 @@
-from .shooting import MomentumMLP, SegmentedMomentumMLP
+from .shooting import (
+    MomentumBodyMLP,
+    MomentumHeadMLP,
+    MomentumMLP,
+    MultiHeadMomentumMLP,
+    SegmentedMomentumMLP,
+)
 
-__all__ = ["MomentumMLP", "SegmentedMomentumMLP"]
+__all__ = [
+    "MomentumBodyMLP",
+    "MomentumHeadMLP",
+    "MomentumMLP",
+    "MultiHeadMomentumMLP",
+    "SegmentedMomentumMLP",
+]

@@ -80,7 +80,7 @@ def _config_get(config, name, default=None):
     return getattr(config, name, default)
 
 
-def _optimizer(model, config, steps):
+def _optimizer(model, config, steps, *, wrt=nnx.Param):
     schedule = optax.cosine_decay_schedule(
         config.learning_rate, max(1, int(0.8 * steps)), alpha=0.1
     )
@@ -88,7 +88,21 @@ def _optimizer(model, config, steps):
         optax.clip_by_global_norm(config.clip_norm),
         optax.adamw(schedule, weight_decay=config.weight_decay),
     )
-    return nnx.Optimizer(model, transform, wrt=nnx.Param)
+    return nnx.Optimizer(model, transform, wrt=wrt)
+
+
+def _main_trainable_partition(steering):
+    model_config = steering.model_config
+    warmup_config = steering.warmup_config
+    freeze_body = (
+        model_config.architecture == "multi_head"
+        and not model_config.train_body_during_main
+        and warmup_config.enabled
+        and warmup_config.steps > 0
+    )
+    if freeze_body:
+        return "heads", nnx.All(nnx.Param, nnx.PathContains("heads"))
+    return "all", nnx.Param
 
 
 def _split_count(config):
@@ -202,6 +216,7 @@ def save_training_checkpoint(
     epoch_rows=None,
     source_permutation=None,
     target_permutation=None,
+    main_trainable_partition="all",
 ):
     path = Path(path)
     path.mkdir(parents=True, exist_ok=True)
@@ -232,15 +247,31 @@ def save_training_checkpoint(
             "data_split": data_metadata,
             "epoch_rows": epoch_rows or [],
             "steering_key": np.asarray(steering.key).tolist(),
+            "main_trainable_partition": main_trainable_partition,
         },
     }
     (path / "metadata.json").write_text(json.dumps(metadata, indent=2) + chr(10))
     return path
 
 
-def load_training_checkpoint(steering, optimizer, path, *, steps_per_epoch):
+def load_training_checkpoint(
+    steering,
+    optimizer,
+    path,
+    *,
+    steps_per_epoch,
+    main_trainable_partition="all",
+):
     path = Path(path)
     metadata = json.loads((path / "metadata.json").read_text())
+    training = metadata.get("training", {})
+    checkpoint_partition = training.get("main_trainable_partition", "all")
+    if checkpoint_partition != main_trainable_partition:
+        raise ValueError(
+            "training checkpoint main_trainable_partition="
+            f"{checkpoint_partition!r} is incompatible with configured value "
+            f"{main_trainable_partition!r}"
+        )
     steering.load_checkpoint(path)
     _restore_optimizer(optimizer, path)
     steering.warmup_history = list(
@@ -250,7 +281,6 @@ def load_training_checkpoint(steering, optimizer, path, *, steps_per_epoch):
         key: list(values)
         for key, values in metadata.get("history", steering.history).items()
     }
-    training = metadata.get("training", {})
     if "steering_key" in training:
         steering.key = jnp.asarray(training["steering_key"], dtype=jnp.uint32)
     epoch_state_path = path / "epoch_state.npz"
@@ -407,7 +437,8 @@ def _prepare_training_state(
     total_steps,
     steps_per_epoch,
 ):
-    optimizer = _optimizer(steering.model, config.optimizer, total_steps)
+    main_trainable_partition, main_wrt = _main_trainable_partition(steering)
+    optimizer = _optimizer(steering.model, config.optimizer, total_steps, wrt=main_wrt)
     resume_path = _config_get(checkpoint_config, "resume_path")
     if not resume_path:
         data = build_data_split(steering, config)
@@ -423,6 +454,7 @@ def _prepare_training_state(
             optimizer,
             resume_path,
             steps_per_epoch=steps_per_epoch,
+            main_trainable_partition=main_trainable_partition,
         )
         data = _load_data_split(_checkpoint_run_dir(resume_path))
         expected_train_count = _split_count(config)
@@ -461,6 +493,8 @@ def _prepare_training_state(
         source_permutation,
         target_permutation,
         epoch_rows,
+        main_trainable_partition,
+        main_wrt,
     )
 
 
@@ -524,6 +558,8 @@ def fit(
         source_permutation,
         target_permutation,
         epoch_rows,
+        main_trainable_partition,
+        main_wrt,
     ) = _prepare_training_state(
         steering,
         config,
@@ -590,6 +626,7 @@ def fit(
                 dynamics_scale,
                 steering=steering,
                 n_sub_steps=config.solver.n_sub_steps,
+                wrt=main_wrt,
             )
             values = _train_metric_values(
                 outputs, potential_scale, dynamics_scale, momentum_weight
@@ -621,6 +658,7 @@ def fit(
                     epoch_rows=epoch_rows,
                     source_permutation=source_permutation,
                     target_permutation=target_permutation,
+                    main_trainable_partition=main_trainable_partition,
                 )
 
             if (
@@ -692,6 +730,7 @@ def fit(
                     epoch_rows=epoch_rows,
                     source_permutation=source_permutation,
                     target_permutation=target_permutation,
+                    main_trainable_partition=main_trainable_partition,
                 )
 
         if global_step < total_steps:

@@ -13,7 +13,7 @@ from flax import serialization
 from jax import random
 
 from NMS.config import ModelConfig, SolverConfig, TrainConfig, WarmupConfig
-from NMS.models import SegmentedMomentumMLP
+from NMS.models import MultiHeadMomentumMLP, SegmentedMomentumMLP
 from NMS.ODEs_solver import LeapfrogSolver, PhaseState, build_solver
 
 from .controls import IdentityControl
@@ -82,13 +82,24 @@ class NonlinearDensitySteering:
         self.key = random.PRNGKey(self.seed)
         self.projection = self._validate_projection(projection)
         self.key, model_key = random.split(self.key)
-        self.model = SegmentedMomentumMLP(
-            self.dim,
-            self.model_config.width,
-            self.model_config.depth,
-            self.model_config.num_shooting_nets,
-            rngs=nnx.Rngs(model_key),
-        )
+        if self.model_config.architecture == "independent":
+            self.model = SegmentedMomentumMLP(
+                self.dim,
+                self.model_config.width,
+                self.model_config.depth,
+                self.model_config.num_shooting_nets,
+                rngs=nnx.Rngs(model_key),
+            )
+        else:
+            self.model = MultiHeadMomentumMLP(
+                self.dim,
+                self.model_config.body_width,
+                self.model_config.body_depth,
+                self.model_config.head_width,
+                self.model_config.head_depth,
+                self.model_config.num_shooting_nets,
+                rngs=nnx.Rngs(model_key),
+            )
         self.warmup_history: list[float] = []
         self.history: dict[str, list[float]] = {
             name: []
@@ -455,6 +466,21 @@ class NonlinearDensitySteering:
         )
 
     def _checkpoint_metadata(self):
+        if self.model_config.architecture == "independent":
+            model_metadata = {
+                "num_shooting_nets": self.model_config.num_shooting_nets,
+                "width": self.model_config.width,
+                "depth": self.model_config.depth,
+            }
+        else:
+            model_metadata = {
+                "architecture": "multi_head",
+                "num_shooting_nets": self.model_config.num_shooting_nets,
+                "body_width": self.model_config.body_width,
+                "body_depth": self.model_config.body_depth,
+                "head_width": self.model_config.head_width,
+                "head_depth": self.model_config.head_depth,
+            }
         return {
             "format_version": 1,
             "dim": self.dim,
@@ -462,11 +488,7 @@ class NonlinearDensitySteering:
             "horizon": self.horizon,
             "solver": self.solver.name,
             "endpoint_geometry": self.endpoint_geometry.name,
-            "model": {
-                "num_shooting_nets": self.model_config.num_shooting_nets,
-                "width": self.model_config.width,
-                "depth": self.model_config.depth,
-            },
+            "model": model_metadata,
         }
 
     def save_checkpoint(self, path):

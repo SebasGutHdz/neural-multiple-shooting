@@ -57,8 +57,16 @@ def resolve_problem_config(config):
     """Replace the CLI problem name with its repository YAML mapping."""
     resolved = load_config(str(config.problem))
     for key, value in config.items():
-        if key != "problem":
+        if key == "model":
+            model_overrides = {
+                name: item for name, item in value.items() if item is not None
+            }
+            resolved.problem.model = OmegaConf.merge(
+                resolved.problem.model, model_overrides
+            )
+        elif key != "problem":
             resolved[key] = value
+    resolved.pop("model", None)
     return resolved
 
 

@@ -31,11 +31,30 @@ class ModelConfig:
     num_shooting_nets: int = 15
     width: int = 64
     depth: int = 3
+    architecture: str = "independent"
+    body_width: int | None = None
+    body_depth: int | None = None
+    head_width: int | None = None
+    head_depth: int | None = None
+    train_body_during_main: bool = True
 
     def __post_init__(self) -> None:
         _positive("num_shooting_nets", self.num_shooting_nets)
         _positive("width", self.width)
         _positive("depth", self.depth)
+        if self.architecture not in {"independent", "multi_head"}:
+            raise ValueError(f"unknown model architecture {self.architecture!r}")
+        component_fields = ("body_width", "body_depth", "head_width", "head_depth")
+        for name in component_fields:
+            value = getattr(self, name)
+            if value is not None:
+                _positive(name, value)
+        if self.architecture == "multi_head":
+            missing = [name for name in component_fields if getattr(self, name) is None]
+            if missing:
+                raise ValueError(
+                    "multi_head architecture requires " + ", ".join(missing)
+                )
 
 
 @dataclass(frozen=True)
