@@ -562,7 +562,7 @@ def plot_momentum_comparisons(
     scale = maximum / max(0.18 * extent, 1e-6) if maximum > 0.0 else 1.0
     figures = {}
     with plt.rc_context(PUBLICATION_STYLE):
-        for boundary, time in enumerate(times):
+        for boundary, _time in enumerate(times):
             panel_count = len(projections)
             fig, axes = plt.subplots(
                 1,

@@ -52,9 +52,9 @@ def test_two_unicycle_config_uses_spatial_marginal_entropy():
     problem = build_problem(config.problem)
     term = problem.potential.internal[0]
 
-    assert term.coefficient == -5.0
+    assert term.coefficient == -7.5
     assert isinstance(term.potential, TwoUnicycleSpatialEntropyPotential)
-    assert term.potential.bandwidth == 1.5
+    assert term.potential.bandwidth == 0.3
     assert term.potential.density_floor == 1.0e-12
     assert term.potential.landmarks == 256
 
@@ -74,7 +74,7 @@ def test_gaussian_obstacle_problem_config_and_diagnostic():
     term = problem.potential.linear[0]
 
     assert problem.name == "gmm_gaussian_obstacle"
-    assert term.coefficient == -500.0
+    assert term.coefficient == 500.0
     assert isinstance(term.potential, GaussianMixtureObstacle)
     assert term.potential.sigma == 0.75
     assert term.potential.amplitude == 1.0

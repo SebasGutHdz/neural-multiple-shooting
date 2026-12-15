@@ -14,19 +14,19 @@ from NMS.cli.numerical_ablation_study import (
 def test_ablation_grid_has_27_configurations_and_paired_euler_steps():
     assert len(study_configurations()) == 27
     assert {nets: euler_substeps(nets) for nets in SHOOTING_NETWORKS} == {
-        5: 20, 7: 15, 10: 10
+        5: 60, 10: 30, 15: 20
     }
-    assert {row[2] for row in study_configurations()} == {10, 15, 20}
+    assert {row[2] for row in study_configurations()} == {20, 30, 60}
 
 
 def test_configure_study_applies_requested_overrides():
-    config = configure_study("unicycle", 7, 400)
+    config = configure_study("unicycle", 10, 400)
     assert config.seed == 0
-    assert config.problem.model.num_shooting_nets == 7
+    assert config.problem.model.num_shooting_nets == 10
     assert config.problem.model.width == WIDTH == 128
     assert config.problem.model.depth == DEPTH == 3
     assert config.train.solver.name == "euler"
-    assert config.train.solver.n_sub_steps == 15
+    assert config.train.solver.n_sub_steps == 30
     assert config.train.sinkhorn.terminal_weight == 400
 
 

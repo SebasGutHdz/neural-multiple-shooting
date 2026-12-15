@@ -22,7 +22,7 @@ def test_public_modules_import():
 
 
 def test_all_problem_configs_load():
-    assert len(PROBLEM_NAMES) == 9
+    assert len(PROBLEM_NAMES) == 10
     for name in PROBLEM_NAMES:
         problem = build_problem(load_config(name).problem)
         assert problem.name == name
