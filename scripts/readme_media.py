@@ -40,10 +40,10 @@ MOVE_BEGIN = FADE_IN + START_HOLD
 
 PRESETS = {
     "two_unicycle": dict(
-        run="two_unicycle_mw_study/runs/interaction_mw200_s0_ep1000_tw500_int250",
-        n=120, kind="pair", xlim=(-0.8, 7.8), ylim=(-1.4, 3.4), width=960, frames=41,
+        run="two_unicycle_mw_study/runs/full_mean_field_mw200_s0_ep1000_tw500_int250",
+        n=160, kind="pair", xlim=(-0.8, 7.8), ylim=(-1.4, 3.4), width=960, frames=41,
         title="Two populations of unicycle robots take turns through the gap "
-        "between two obstacles",
+        "between two obstacles and stretch along their direction of travel",
     ),
     "unicycle": dict(
         run="nms_unicycle_rerun/orig_protocol/conf2_orig_s0",
