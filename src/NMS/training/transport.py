@@ -152,13 +152,13 @@ def regularized_ot_cost(
         lse_mode=True,
         **weights,
     )
-    # if require_convergence:
-    #     converged = solution.converged
-    #     if converged is None or not bool(np.asarray(jax.device_get(converged))):
-    #         raise RuntimeError(
-    #             f"{_label} Sinkhorn did not converge within "
-    #             f"{config.max_iterations} iterations"
-    #         )
+    if require_convergence:
+        converged = solution.converged
+        if converged is None or not bool(np.asarray(jax.device_get(converged))):
+            raise RuntimeError(
+                f"{_label} Sinkhorn did not converge within "
+                f"{config.max_iterations} iterations"
+            )
     return solution.reg_ot_cost
 
 

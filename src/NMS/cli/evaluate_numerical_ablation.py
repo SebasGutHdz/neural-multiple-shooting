@@ -10,8 +10,8 @@ from pathlib import Path
 from jax import random
 from omegaconf import OmegaConf
 
-from NMS.cli.numerical_ablation_study import study_configurations
 from NMS.cli._common import json_value
+from NMS.cli.numerical_ablation_study import study_configurations
 from NMS.evaluation import (
     evaluate_obstacle_avoidance,
     plot_branch_occupancy,

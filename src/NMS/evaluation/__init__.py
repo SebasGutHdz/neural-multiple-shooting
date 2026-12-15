@@ -16,13 +16,6 @@ from .plotting import (
     plot_training_loss,
     save_evaluation_plots,
 )
-from .unicycle import (
-    controller_distribution,
-    mode_metrics,
-    plot_controller_distributions,
-    plot_controller_heatmaps,
-    unicycle_controls,
-)
 from .two_unicycle import (
     plot_branch_occupancy,
     plot_inter_agent_distance,
@@ -32,6 +25,13 @@ from .two_unicycle import (
     plot_two_unicycle_snapshots,
     plot_two_unicycle_trajectories,
     two_unicycle_diagnostics,
+)
+from .unicycle import (
+    controller_distribution,
+    mode_metrics,
+    plot_controller_distributions,
+    plot_controller_heatmaps,
+    unicycle_controls,
 )
 
 __all__ = [
