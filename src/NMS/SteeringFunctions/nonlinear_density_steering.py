@@ -38,6 +38,24 @@ class Trajectory(NamedTuple):
     x_initial: jnp.ndarray
 
 
+def _validate_reset_mask(reset_mask, num_segments):
+    if reset_mask is None:
+        return (True,) * num_segments
+    if isinstance(reset_mask, jax.Array):
+        # Traced masks let one compiled rollout serve every mask; entry 0 is ignored.
+        if reset_mask.shape != (num_segments,):
+            raise ValueError(
+                f"reset_mask must have shape ({num_segments},), got {reset_mask.shape}"
+            )
+        return reset_mask
+    mask = tuple(bool(value) for value in reset_mask)
+    if len(mask) != num_segments:
+        raise ValueError(f"reset_mask must have length {num_segments}, got {len(mask)}")
+    if not mask[0]:
+        raise ValueError("reset_mask[0] must be True: segment 0 needs its initial momentum")
+    return mask
+
+
 class NonlinearDensitySteering:
     """Train and evaluate momentum shooting for controlled nonlinear dynamics."""
 
@@ -275,7 +293,18 @@ class NonlinearDensitySteering:
         potential_scale=1.0,
         dynamics_scale=1.0,
         key=None,
+        reset_mask=None,
     ) -> Trajectory:
+        """Roll out the segmented Hamiltonian system.
+
+        ``reset_mask`` selects which shooting interfaces reinitialize momentum. Entry ``k``
+        is True when the momentum network of segment ``k`` is used at ``t_k``; when False,
+        the incoming momentum continues unchanged, so the interface defect is zero there.
+        ``None`` resets at every interface. Entry 0 must be True (the initial momentum).
+        A boolean ``jax.Array`` of shape ``(K,)`` is also accepted (entry 0 ignored), so a
+        single jitted rollout can evaluate many masks.
+        The replay of a trained model without interior resets is ``(True, False, ..., False)``.
+        """
         x0 = self._validate_particles(x0, "x0")
         model = self.model if model is None else model
         n_sub_steps = self.train_config.solver.n_sub_steps if n_sub_steps is None else int(n_sub_steps)
@@ -283,13 +312,14 @@ class NonlinearDensitySteering:
             raise ValueError("n_sub_steps must be positive")
         key = self.key if key is None else key
         num_segments = int(model.num_segments)
+        reset_mask = _validate_reset_mask(reset_mask, num_segments)
         segment_dt = self.horizon / num_segments
         h = segment_dt / n_sub_steps
         x_current = x0
         segments_x, segments_p = [], []
         left_p, right_p, left_h, right_h = [], [], [], []
+        p_start = model.momentum_for_segment(x_current, 0)
         for segment in range(num_segments):
-            p_start = model.momentum_for_segment(x_current, segment)
             t_start = segment * segment_dt
             final, history = self._evolve_segment(
                 PhaseState(x_current, p_start),
@@ -305,7 +335,18 @@ class NonlinearDensitySteering:
             segments_x.append(segment_x)
             segments_p.append(segment_p)
             if segment < num_segments - 1:
-                p_right = model.momentum_for_segment(final.position, segment + 1)
+                if isinstance(reset_mask, tuple):
+                    p_right = (
+                        model.momentum_for_segment(final.position, segment + 1)
+                        if reset_mask[segment + 1]
+                        else final.momentum
+                    )
+                else:
+                    p_right = jnp.where(
+                        reset_mask[segment + 1],
+                        model.momentum_for_segment(final.position, segment + 1),
+                        final.momentum,
+                    )
                 boundary_t = (segment + 1) * segment_dt
                 left_p.append(final.momentum)
                 right_p.append(p_right)
@@ -329,6 +370,7 @@ class NonlinearDensitySteering:
                         random.fold_in(key, segment),
                     )
                 )
+                p_start = p_right
             x_current = final.position
         segment_positions, segment_momenta = jnp.stack(segments_x), jnp.stack(segments_p)
         positions = jnp.concatenate(
