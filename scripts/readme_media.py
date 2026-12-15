@@ -21,10 +21,6 @@ from pathlib import Path
 
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
-import matplotlib  # noqa: E402
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from jax import random  # noqa: E402
 from omegaconf import OmegaConf  # noqa: E402
@@ -32,6 +28,9 @@ from omegaconf import OmegaConf  # noqa: E402
 from NMS.problems import build_steering  # noqa: E402
 
 BLUE, ORANGE, GRAY = "#0A84FF", "#FF9F0A", "#8E8E93"
+# One color per Coulomb body, in the order of the paper figure (tab10): blue, orange, green,
+# red, purple, brown.
+BODY_COLORS = ("#0A84FF", "#FF9F0A", "#30D158", "#FF453A", "#BF5AF2", "#AC8E68")
 
 # Loop timeline in seconds: fade in, hold at the source, transport, hold, fade out.
 FADE_IN, START_HOLD, MOVE, END_HOLD, FADE_OUT = 0.35, 0.45, 4.0, 1.25, 0.45
@@ -50,15 +49,16 @@ PRESETS = {
         n=200, kind="unicycle", xlim=(-0.04, 1.08), ylim=(-0.1, 1.1), width=480, frames=41,
         title="Unicycles steered from one cluster to two targets with different headings",
     ),
-    "gmm_obstacle": dict(
-        run="gmm_gaussian_obstacle/2026-08-17/14-40-04-926583",
-        n=260, kind="points", xlim=(-21.0, 21.0), ylim=(-21.0, 21.0), width=480, frames=41,
-        title="Eight-mode mixture transported to four modes around three obstacles",
+    "coulomb": dict(
+        run="control_benchmark_seeds/coulomb/seed0",
+        # same aspect ratio as the unicycle tile, so the two gallery tiles line up
+        n=60, kind="charges", xlim=(-2.7, 2.7), ylim=(-2.893, 2.893), width=480, frames=41,
+        title="Six charged bodies move from a large hexagon to a smaller, rotated one",
     ),
     "vneck": dict(
         run="vneck_jump_study/baseline_mw200_s0",
         n=260, kind="points", xlim=(-13.5, 13.5), ylim=(-3.4, 3.4), width=960, frames=41,
-        background="field", title="A crowd squeezes through a V-shaped neck",
+        title="A crowd squeezes through the gap between two walls",
     ),
 }
 
@@ -83,20 +83,7 @@ def rollout(run, preset, seed=123):
         targets=np.asarray(result["target_samples"]),
         linear=OmegaConf.to_container(config.problem.potential.get("linear") or [], resolve=True),
     )
-    if preset.get("background") == "field":
-        data["field"] = field_on_grid(steering, preset["xlim"], preset["ylim"])
     return data
-
-
-def field_on_grid(steering, xlim, ylim, size=220):
-    gx, gy = np.linspace(*xlim, size), np.linspace(*ylim, size)
-    X, Y = np.meshgrid(gx, gy)
-    points = np.stack((X.ravel(), Y.ravel()), axis=1).astype(np.float32)
-    value = sum(
-        term.coefficient * np.asarray(term.potential(points))
-        for term in steering.potential.linear
-    )
-    return X, Y, np.asarray(value).reshape(X.shape)
 
 
 # ----------------------------------------------------------------------------- geometry
@@ -127,16 +114,29 @@ def _points(xs, ys):
     return ";".join(f"{_num(a)},{_num(b)}" for a, b in zip(xs, ys, strict=True))
 
 
-def populations(positions, kind):
-    """(x, y, heading or None, color) per population, positions (T, N, d)."""
+def charges(data):
+    for term in data["linear"]:
+        if term["name"] == "coulomb":
+            return [float(q) for q in term["kwargs"]["charges"]]
+    raise ValueError("the charges preset needs a coulomb potential")
+
+
+def populations(positions, kind, data):
+    """(x, y, heading or None, color, size) per population, positions (T, N, d)."""
     if kind == "pair":
         return [
-            (positions[..., 1], positions[..., 2], positions[..., 0], BLUE),
-            (positions[..., 4], positions[..., 5], positions[..., 3], ORANGE),
+            (positions[..., 1], positions[..., 2], positions[..., 0], BLUE, 1.0),
+            (positions[..., 4], positions[..., 5], positions[..., 3], ORANGE, 1.0),
         ]
     if kind == "unicycle":
-        return [(positions[..., 1], positions[..., 2], positions[..., 0], BLUE)]
-    return [(positions[..., 0], positions[..., 1], None, BLUE)]
+        return [(positions[..., 1], positions[..., 2], positions[..., 0], BLUE, 1.0)]
+    if kind == "charges":  # one population per body; dot area grows with |charge|
+        return [
+            (positions[..., 2 * k], positions[..., 2 * k + 1], None, BODY_COLORS[k],
+             float(np.sqrt(abs(q))))
+            for k, q in enumerate(charges(data))
+        ]
+    return [(positions[..., 0], positions[..., 1], None, BLUE, 1.0)]
 
 
 def target_points(targets, kind):
@@ -144,6 +144,8 @@ def target_points(targets, kind):
         return [(targets[:, 1], targets[:, 2]), (targets[:, 4], targets[:, 5])]
     if kind == "unicycle":
         return [(targets[:, 1], targets[:, 2])]
+    if kind == "charges":
+        return [(targets[:, 2 * k], targets[:, 2 * k + 1]) for k in range(targets.shape[1] // 2)]
     return [(targets[:, 0], targets[:, 1])]
 
 
@@ -167,25 +169,34 @@ def obstacles_svg(preset, data, frame):
                     f'<circle cx="{_num(frame.x(cx))}" cy="{_num(frame.y(cy))}" '
                     f'r="{_num(3.0 * sigma * frame.scale)}" fill="url(#soft)"/>'
                 )
-    if preset.get("background") == "field":
-        X, Y, V = data["field"]
-        strength = np.abs(V) / max(np.abs(V).max(), 1e-12)
-        figure = plt.figure()
-        contour = plt.contourf(X, Y, strength, levels=[0.02, 2.0])
-        plt.close(figure)
-        for path in contour.get_paths():
-            d = []
-            for polygon in path.to_polygons():
-                head, *tail = polygon
-                d.append(f"M{_num(frame.x(head[0]))} {_num(frame.y(head[1]))}")
-                d.extend(f"L{_num(frame.x(px))} {_num(frame.y(py))}" for px, py in tail)
-                d.append("Z")
-            if d:
-                parts.append(
-                    f'<path d="{"".join(d)}" fill="{GRAY}" fill-opacity="0.22" '
-                    f'stroke="{GRAY}" stroke-opacity="0.45" stroke-width="1"/>'
-                )
+        elif term["name"] == "vneck":
+            parts.append(vneck_walls_svg(kwargs, frame))
     return "".join(parts)
+
+
+def vneck_walls_svg(kwargs, frame):
+    """The two walls of the V-neck: |y| > sqrt(a x^2 + c), where the softplus barrier switches on.
+
+    Their tips stop at y = +-sqrt(c), which leaves the gap the particles pass through.
+    """
+    a, c = float(kwargs.get("x_coefficient", 2.0)), float(kwargs.get("c_squared", 0.36))
+    top = frame.ylim[1]
+    half = np.sqrt(max(top**2 - c, 0.0) / a)  # wall half-width at the frame edge
+    xs = np.linspace(-half, half, 81)
+    edge = np.minimum(np.sqrt(a * xs**2 + c), top)
+    paths = []
+    for sign in (1.0, -1.0):
+        ys = sign * edge
+        d = [f"M{frame.x(-half):.1f} {frame.y(sign * top):.1f}"]
+        d.extend(f"L{frame.x(px):.1f} {frame.y(py):.1f}" for px, py in zip(xs, ys, strict=True))
+        d.append("Z")
+        paths.append("".join(d))
+    return (
+        f'<g fill="{GRAY}" fill-opacity="0.3" stroke="{GRAY}" stroke-opacity="0.7" '
+        f'stroke-width="1.2" stroke-linejoin="round">'
+        + "".join(f'<path d="{d}"/>' for d in paths)
+        + "</g>"
+    )
 
 
 def defs_svg():
@@ -200,10 +211,19 @@ def defs_svg():
     )
 
 
-def trails_svg(pops, frame, stride):
-    """Faint full trajectories for every ``stride``-th particle, one group per population."""
-    for xs, ys, _, color in pops:
+def trails_svg(pops, frame, stride, mean=False):
+    """Faint full trajectories for every ``stride``-th particle, one group per population.
+
+    With ``mean`` each population gets a single line: the path of its sample mean.
+    """
+    for xs, ys, _, color, _ in pops:
         idx = np.unique(np.linspace(0, xs.shape[0] - 1, 60).round().astype(int))
+        if mean:
+            mx, my = xs[idx].mean(axis=1), ys[idx].mean(axis=1)
+            yield color, '<polyline points="' + " ".join(
+                f"{frame.x(a):.1f},{frame.y(b):.1f}" for a, b in zip(mx, my, strict=True)
+            ) + '"/>'
+            continue
         lines = "".join(
             '<polyline points="'
             + " ".join(f"{_num(frame.x(xs[t, j]))},{_num(frame.y(ys[t, j]))}" for t in idx)
@@ -268,10 +288,30 @@ def particle_svg(x_px, y_px, angles, color, radius, animated):
     )
 
 
+def charge_legend_svg(data, frame):
+    """One quiet row in the top-left corner: which color carries which charge."""
+    by_charge = {}
+    for color, q in zip(BODY_COLORS, charges(data), strict=False):
+        by_charge.setdefault(q, []).append(color)
+    x, y = frame.pad + 6, frame.pad + 6
+    parts = []
+    for q in sorted(by_charge, key=lambda value: (abs(value) != 2, value < 0)):
+        for color in by_charge[q]:
+            parts.append(f'<circle cx="{x}" cy="{y}" r="3.2" fill="{color}"/>')
+            x += 9
+        label = f"{q:+g}".replace("-", "\u2212")
+        parts.append(f'<text x="{x - 2}" y="{y + 4}">{label}</text>')
+        x += 8 * len(label) + 12
+    return (
+        f'<g font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Helvetica, Arial, '
+        f'sans-serif" font-size="11" fill="{GRAY}">{"".join(parts)}</g>'
+    )
+
+
 def build_svg(name, preset, data, animated):
     frame = Frame(preset["xlim"], preset["ylim"], preset["width"])
     positions = data["positions"]
-    pops = populations(positions, preset["kind"])
+    pops = populations(positions, preset["kind"], data)
     idx = np.unique(np.linspace(0, positions.shape[0] - 1, preset["frames"]).round().astype(int))
     radius = 2.4 if preset["width"] > 600 else 2.1
 
@@ -287,23 +327,28 @@ def build_svg(name, preset, data, animated):
             for a, b in zip(tx, ty, strict=True)
         )
         body.append(f'<g fill="{GRAY}" fill-opacity="0.45">{dots}</g>')
+    mean = preset["kind"] == "charges"
     stride = 3 if preset["kind"] == "pair" else 4
-    for color, lines in trails_svg(pops, frame, stride):
+    opacity = (0.45 if animated else 0.6) if mean else (0.14 if animated else 0.22)
+    for color, lines in trails_svg(pops, frame, stride, mean=mean):
         body.append(
-            f'<g fill="none" stroke="{color}" stroke-opacity="{0.14 if animated else 0.22}" '
-            f'stroke-width="1" stroke-linejoin="round">{lines}</g>'
+            f'<g fill="none" stroke="{color}" stroke-opacity="{opacity}" '
+            f'stroke-width="{1.5 if mean else 1}" stroke-linejoin="round">{lines}</g>'
         )
     if not animated:  # faint start positions for the still image
-        for xs, ys, _, color in pops:
+        for xs, ys, _, color, size in pops:
             dots = "".join(
-                f'<circle cx="{_num(frame.x(a))}" cy="{_num(frame.y(b))}" r="{radius - 0.6}"/>'
+                f'<circle cx="{_num(frame.x(a))}" cy="{_num(frame.y(b))}" '
+                f'r="{(radius - 0.6) * size:.1f}"/>'
                 for a, b in zip(xs[0], ys[0], strict=True)
             )
             body.append(f'<g fill="{color}" fill-opacity="0.3">{dots}</g>')
     body.append(timeline_svg(data, frame, animated))
+    if preset["kind"] == "charges":
+        body.append(charge_legend_svg(data, frame))
 
     groups = []
-    for xs, ys, heading, color in pops:
+    for xs, ys, heading, color, size in pops:
         x_px, y_px = frame.x(xs[idx]), frame.y(ys[idx])
         angles = None
         if heading is not None:
@@ -311,7 +356,7 @@ def build_svg(name, preset, data, animated):
         items = "".join(
             particle_svg(
                 x_px[:, j], y_px[:, j], None if angles is None else angles[:, j],
-                color, radius, animated,
+                color, f"{radius * size:.1f}", animated,
             )
             for j in range(xs.shape[1])
         )

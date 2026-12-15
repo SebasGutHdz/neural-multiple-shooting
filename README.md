@@ -54,30 +54,30 @@ density (congestion, entropy), or between pairs of particles (repulsion).
     </td>
     <td width="50%">
       <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/gmm_obstacle_static.svg">
-        <img src=".github/assets/gmm_obstacle.svg" width="100%" alt="Eight-mode mixture transported to four modes around three obstacles">
+        <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/coulomb_static.svg">
+        <img src=".github/assets/coulomb.svg" width="100%" alt="Six charged bodies move from a large hexagon to a smaller, rotated one">
       </picture>
     </td>
   </tr>
   <tr>
     <td><b>Unicycle</b>: state (x, y, heading), two controls. One cluster splits toward two targets that face different directions. <code>unicycle</code></td>
-    <td><b>Obstacles</b>: an eight-mode mixture flows into four modes and steers around three obstacles. <code>gmm_gaussian_obstacle</code></td>
+    <td><b>Coulomb</b>: six charged bodies move from a large hexagon to a smaller one, rotated by 60°. The charges interact, so all twelve coordinates are transported together. <code>coulomb_roots</code></td>
   </tr>
   <tr>
     <td colspan="2">
       <picture>
         <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/vneck_static.svg">
-        <img src=".github/assets/vneck.svg" width="100%" alt="A crowd squeezes through a V-shaped neck">
+        <img src=".github/assets/vneck.svg" width="100%" alt="A crowd squeezes through the gap between two walls">
       </picture>
     </td>
   </tr>
   <tr>
-    <td colspan="2"><b>Congestion</b>: a crowd squeezes through a V-shaped neck, and an entropy term keeps it spread out. <code>vneck_entropy</code></td>
+    <td colspan="2"><b>V-neck</b>: a crowd squeezes through the narrow gap between two walls, and an entropy term keeps it spread out. <code>vneck_entropy</code></td>
   </tr>
 </table>
 
 Every animation is rendered from a trained model, not drawn by hand. Faint lines are particle
-trajectories and gray dots are target samples.
+trajectories (for Coulomb, the mean path of each body) and gray dots are target samples.
 
 ## Quick start
 
