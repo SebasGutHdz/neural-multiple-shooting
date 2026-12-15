@@ -57,6 +57,20 @@ def momentum_continuity_penalty(trajectory):
     return 0.5 * jnp.mean(jnp.sum((left - right) ** 2, axis=-1))
 
 
+def relative_momentum_interface_defect(trajectory):
+    """Return the RMS interface jump relative to the RMS boundary momentum."""
+
+    left, right = trajectory.boundary_momentum_left, trajectory.boundary_momentum_right
+    if left.shape[0] == 0:
+        return None
+    jump_rms = jnp.sqrt(jnp.mean(jnp.sum((left - right) ** 2, axis=-1)))
+    momentum_rms = jnp.sqrt(
+        0.5
+        * jnp.mean(jnp.sum(left**2, axis=-1) + jnp.sum(right**2, axis=-1))
+    )
+    return jump_rms / jnp.maximum(momentum_rms, jnp.asarray(1e-12, left.dtype))
+
+
 @nnx.jit(static_argnames=("steering", "n_sub_steps"))
 def action_sinkhorn_step(
     model,

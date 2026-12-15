@@ -42,6 +42,13 @@ def gaussian_kde_log_density_score(
 
 
 class EntropyPotential:
+    """KDE entropy with coefficient-free action and force primitives.
+
+    Values are ``log(rho)`` for Monte Carlo evaluation of ``int rho log(rho)``;
+    gradients are the spatial score ``grad log(rho)``. The constant ``1`` in
+    the functional first variation does not enter the reported action or force.
+    """
+
     def __init__(
         self,
         bandwidth: float = 0.5,
@@ -66,17 +73,53 @@ class EntropyPotential:
 
     def __call__(self, x, *, key=None):
         del key
-        return 1.0 + self.estimate(x).log_density
+        return self.estimate(x).log_density
 
     def grad(self, x, *, key=None):
         del key
         return self.estimate(x).score
 
     def energy(self, x):
-        return jnp.mean(self.estimate(x).log_density)
+        return jnp.mean(self(x))
 
 
-INTERNAL_POTENTIALS = {"entropy": EntropyPotential}
+class TwoUnicycleSpatialEntropyPotential(EntropyPotential):
+    """Sum independent KDE entropy terms over paired-unicycle positions."""
+
+    @staticmethod
+    def _spatial_coordinates(x):
+        x = jnp.asarray(x)
+        if x.ndim != 2 or x.shape[-1] != 6:
+            raise ValueError(
+                "two-unicycle spatial entropy requires shape (batch, 6); "
+                f"got {x.shape}"
+            )
+        return jnp.concatenate((x[:, 1:3], x[:, 4:6]), axis=-1)
+
+    def _spatial_estimates(self, spatial):
+        return (
+            super().estimate(spatial[:, :2]),
+            super().estimate(spatial[:, 2:]),
+        )
+
+    def __call__(self, x, *, key=None):
+        del key
+        spatial = self._spatial_coordinates(x)
+        first, second = self._spatial_estimates(spatial)
+        return first.log_density + second.log_density
+
+    def grad(self, x, *, key=None):
+        del key
+        spatial, pullback = jax.vjp(self._spatial_coordinates, jnp.asarray(x))
+        first, second = self._spatial_estimates(spatial)
+        spatial_score = jnp.concatenate((first.score, second.score), axis=-1)
+        return pullback(spatial_score)[0]
+
+
+INTERNAL_POTENTIALS = {
+    "entropy": EntropyPotential,
+    "two_unicycle_spatial_entropy": TwoUnicycleSpatialEntropyPotential,
+}
 
 
 def build_internal_potential(name: str, **kwargs):

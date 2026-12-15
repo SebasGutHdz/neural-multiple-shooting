@@ -11,12 +11,12 @@ source:
   radius: 0.1
 target:
   kind: uniform_ball_mixture
-  centers: [[0.0, 0.9, 0.1], [0.0, 0.9, 0.9]]
+  centers: [[0.0, 0.9, 0.1], [0.0, 0.9, 0.9]] #[[4.7122, 0.9, 0.1], [1.5707, 0.9, 0.9]]
   weights: [0.5, 0.5]
   radius: 0.1
 model:
-  num_shooting_nets: 5
-  width: 128
+  num_shooting_nets: 10
+  width: 64
   depth: 3
 dynamics:
   drift: {name: zero}

@@ -12,6 +12,7 @@ from .endpoint_geometry import (
 )
 from .linear_potentials import (
     FixedCenterThreeBodyPotential,
+    GaussianMixtureObstacle,
     GMMObstacle,
     SmoothCoulombPotential,
     STunnelObstacle,
@@ -19,7 +20,15 @@ from .linear_potentials import (
     ZeroPotential,
 )
 from .metrics import IdentityMetric, StateDependentScalarMetric
-from .potential import Potential, WeightedTerm
+from .potential import Potential, PotentialScales, WeightedTerm
+from .two_unicycle import (
+    TwoUnicycleControl,
+    TwoUnicycleControlMetric,
+    TwoUnicycleEndpointGeometry,
+    TwoUnicycleGaussianObstacle,
+    TwoUnicycleGaussianRepulsion,
+    sample_two_unicycle_product_disk,
+)
 
 __all__ = [
     "AccelerationControl",
@@ -28,10 +37,17 @@ __all__ = [
     "DoubleIntegratorDrag",
     "EuclideanEndpointGeometry",
     "FixedCenterThreeBodyPotential",
+    "GaussianMixtureObstacle",
     "GMMObstacle",
     "IdentityControl",
     "IdentityMetric",
     "Potential",
+    "PotentialScales",
+    "TwoUnicycleControl",
+    "TwoUnicycleControlMetric",
+    "TwoUnicycleEndpointGeometry",
+    "TwoUnicycleGaussianObstacle",
+    "TwoUnicycleGaussianRepulsion",
     "ScalarControl",
     "SmoothCoulombPotential",
     "StateDependentScalarMetric",
@@ -40,6 +56,7 @@ __all__ = [
     "UnicycleEndpointGeometry",
     "VNeckObstacle",
     "WeightedTerm",
+    "sample_two_unicycle_product_disk",
     "ZeroDrift",
     "ZeroPotential",
 ]

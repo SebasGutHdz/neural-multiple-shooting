@@ -36,6 +36,12 @@ from NMS.SteeringFunctions.endpoint_geometry import (
 from NMS.SteeringFunctions.metrics import IdentityMetric, StateDependentScalarMetric
 from NMS.SteeringFunctions.nonlinear_density_steering import NonlinearDensitySteering
 from NMS.SteeringFunctions.potential import Potential
+from NMS.SteeringFunctions.two_unicycle import (
+    TwoUnicycleControl,
+    TwoUnicycleControlMetric,
+    TwoUnicycleEndpointGeometry,
+    sample_two_unicycle_product_disk,
+)
 
 PROBLEM_NAMES = (
     "asinh",
@@ -43,8 +49,10 @@ PROBLEM_NAMES = (
     "double_integrator_drag",
     "fixed_center_three_body",
     "gmm",
+    "gmm_gaussian_obstacle",
     "stunnel_congestion",
     "unicycle",
+    "two_unicycle",
     "vneck_entropy",
 )
 
@@ -96,6 +104,23 @@ def _sampler(spec: Mapping[str, Any], dim: int):
             return centers[indices] + std * random.normal(key_noise, (n, dim))
 
         return sample
+    if kind == "two_unicycle_product_disk":
+        if dim != 6:
+            raise ValueError("two-unicycle product disks require dim=6")
+        centers = spec["centers"]
+        radius_xy = float(spec.get("radius_xy", 0.4))
+        theta_half_width = float(spec.get("theta_half_width", 0.12))
+
+        def sample(key, n):
+            return sample_two_unicycle_product_disk(
+                key,
+                n,
+                centers=centers,
+                radius_xy=radius_xy,
+                theta_half_width=theta_half_width,
+            )
+
+        return sample
     if kind == "uniform_ball_mixture":
         centers = jnp.asarray(spec["centers"], dtype=jnp.float32)
         if centers.ndim != 2 or centers.shape[0] == 0 or centers.shape[1] != dim:
@@ -137,7 +162,7 @@ def _dynamics(config, dim, control_dim):
     metric = config.get("metric", {"name": "identity"})
     drift_name, drift_kwargs = drift["name"], drift.get("kwargs", {})
     control_name, control_kwargs = control["name"], control.get("kwargs", {})
-    metric_name, _metric_kwargs = metric["name"], metric.get("kwargs", {})
+    metric_name, metric_kwargs = metric["name"], metric.get("kwargs", {})
     drifts = {
         "zero": lambda: ZeroDrift(dim),
         "asinh": lambda: AsinhDrift(**drift_kwargs),
@@ -149,10 +174,12 @@ def _dynamics(config, dim, control_dim):
         "acceleration": lambda: AccelerationControl(**control_kwargs),
         "scalar": ScalarControl,
         "unicycle": UnicycleControl,
+        "two_unicycle": TwoUnicycleControl,
     }
     metrics = {
         "identity": lambda: IdentityMetric(control_dim),
         "state_dependent_scalar": StateDependentScalarMetric,
+        "two_unicycle": lambda: TwoUnicycleControlMetric(**metric_kwargs),
     }
     try:
         return drifts[drift_name](), controls[control_name](), metrics[metric_name]()
@@ -165,6 +192,7 @@ def _endpoint_geometry(config):
     geometries = {
         "squared_euclidean": EuclideanEndpointGeometry,
         "unicycle_s1_r2": UnicycleEndpointGeometry,
+        "two_unicycle_s1_r2": TwoUnicycleEndpointGeometry,
     }
     try:
         return geometries[name]()
@@ -206,6 +234,10 @@ def _diagnostic_function(name, config):
         centers = jnp.asarray(config["potential"]["linear"][0]["kwargs"]["centers"])
         radius = float(config["potential"]["linear"][0]["kwargs"].get("radius", 1.5))
         return lambda states: {"obstacle_clearance_margin": jnp.min(jnp.linalg.norm(states[..., None, :] - centers, axis=-1) - radius)}
+    if name == "gmm_gaussian_obstacle":
+        centers = jnp.asarray(config["potential"]["linear"][0]["kwargs"]["centers"])
+        radius = float(config["diagnostics"]["obstacle_clearance_radius"])
+        return lambda states: {"obstacle_clearance_margin": jnp.min(jnp.linalg.norm(states[..., None, :] - centers, axis=-1) - radius)}
     if name == "coulomb_roots":
         def diagnostics(states):
             particles = states.reshape(states.shape[:-1] + (6, 2))
@@ -214,6 +246,14 @@ def _diagnostic_function(name, config):
                 for i in range(6) for j in range(i + 1, 6)
             ]
             return {"minimum_pair_distance": jnp.min(jnp.stack(distances, axis=-1))}
+        return diagnostics
+    if name == "two_unicycle":
+        def diagnostics(states):
+            distance = jnp.linalg.norm(states[..., 1:3] - states[..., 4:6], axis=-1)
+            return {
+                "minimum_pair_distance": jnp.min(distance),
+                "mean_pair_distance": jnp.mean(distance),
+            }
         return diagnostics
     if name == "fixed_center_three_body":
         def diagnostics(states):

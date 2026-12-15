@@ -3,6 +3,7 @@ from .objectives import (
     momentum_continuity_penalty,
     momentum_warmup_loss,
     momentum_warmup_step,
+    relative_momentum_interface_defect,
     warmup_path_and_target,
 )
 from .trainer import fit, warm_start
@@ -15,6 +16,7 @@ __all__ = [
     "momentum_continuity_penalty",
     "momentum_warmup_loss",
     "momentum_warmup_step",
+    "relative_momentum_interface_defect",
     "ot_barycentric_targets",
     "sinkhorn_divergence",
     "warm_start",

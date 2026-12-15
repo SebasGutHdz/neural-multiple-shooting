@@ -51,6 +51,17 @@ class _ParticlePlotDescriptor:
     particle_dim: int
 
 
+@dataclass(frozen=True)
+class _ShootingFieldData:
+    grid_x: np.ndarray
+    grid_y: np.ndarray
+    velocity_x: np.ndarray
+    velocity_y: np.ndarray
+    speed: np.ndarray
+    potential: np.ndarray
+    particles: np.ndarray
+
+
 def _as_numpy(value):
     return np.asarray(jax.device_get(value))
 
@@ -214,6 +225,10 @@ def _contour_data(potential, reference, projection, tensors, descriptor):
     if not finite.size or np.allclose(finite, finite[0]):
         return None
     lo, hi = np.percentile(finite, (2, 98))
+    if not np.isfinite(lo) or not np.isfinite(hi) or np.isclose(lo, hi):
+        lo, hi = finite.min(), finite.max()
+    if not np.isfinite(lo) or not np.isfinite(hi) or not hi > lo:
+        return None
     return _as_numpy(grid_x), _as_numpy(grid_y), values, np.linspace(lo, hi, 35), low, high
 
 
@@ -306,6 +321,473 @@ def plot_history(history, names=None, *, log_scale=False, ax=None):
         _style_axis(ax)
         _style_legend(ax)
         return ax.figure, ax
+
+
+def plot_training_loss(history):
+    """Plot the total training loss and its weighted objective components."""
+
+    names = ("loss", "action", "terminal_penalty", "momentum_penalty")
+    values = {name: np.asarray(history.get(name, ()), dtype=float) for name in names}
+    lengths = {name: len(series) for name, series in values.items()}
+    if len(set(lengths.values())) != 1:
+        raise ValueError(f"training loss histories must have matching lengths; got {lengths}")
+
+    steps = np.arange(1, lengths["loss"] + 1)
+    with plt.rc_context(PUBLICATION_STYLE):
+        fig, axes = plt.subplots(
+            2,
+            1,
+            figsize=(PUBLICATION_FIGSIZE[0], 1.45 * PUBLICATION_FIGSIZE[1]),
+            constrained_layout=True,
+            sharex=True,
+        )
+        total_ax, component_ax = axes
+        total_ax.plot(steps, values["loss"], color="black", label="total loss")
+        total_ax.set_ylabel("loss")
+        _style_axis(total_ax, title="Training objective")
+        _style_legend(total_ax)
+
+        component_ax.plot(steps, values["action"], label="action")
+        component_ax.plot(
+            steps,
+            values["terminal_penalty"],
+            label="weighted Sinkhorn penalty",
+        )
+        component_ax.plot(
+            steps,
+            values["momentum_penalty"],
+            label="weighted momentum penalty",
+        )
+        component_ax.axhline(0.0, color="0.35", linewidth=0.8, alpha=0.6)
+        component_ax.set_xlabel("optimizer step")
+        component_ax.set_ylabel("objective contribution")
+        _style_axis(component_ax)
+        _style_legend(component_ax)
+        return fig, axes
+
+
+def _normalize_field_projections(projections, default, dim):
+    if projections is None:
+        if default is None:
+            raise ValueError("projections are required when steering.projection is None")
+        projections = (default,)
+    elif len(projections) == 2 and all(np.isscalar(index) for index in projections):
+        projections = (projections,)
+    projections = tuple(tuple(int(index) for index in projection) for projection in projections)
+    for projection in projections:
+        _projection_indices(projection, dim)
+    if not projections:
+        raise ValueError("projections must be nonempty")
+    return projections
+
+
+def _field_contexts(states, max_contexts):
+    states = jnp.asarray(states)
+    count = states.shape[0]
+    if count <= max_contexts:
+        return states
+    indices = np.linspace(0, count - 1, max_contexts, dtype=int)
+    return states[jnp.asarray(indices)]
+
+
+def _shared_field_domain(segment_positions, projections):
+    boundary_states = jnp.asarray(segment_positions)[:, 0]
+    points = jnp.concatenate(
+        [
+            boundary_states[..., jnp.asarray(projection)].reshape((-1, 2))
+            for projection in projections
+        ],
+        axis=0,
+    )
+    low, high = points.min(axis=0), points.max(axis=0)
+    padding = jnp.maximum((high - low) * 0.1, 1.0)
+    return low - padding, high + padding
+
+
+def _shooting_field_data(
+    steering,
+    states,
+    time,
+    segment,
+    projection,
+    *,
+    grid_size,
+    max_contexts,
+    bounds=None,
+):
+    """Evaluate one segment's physical velocity over one projected grid."""
+
+    states = jnp.asarray(states)
+    if states.ndim != 2 or not states.shape[0]:
+        raise ValueError("shooting-boundary states must be nonempty (batch, dim)")
+    dim = states.shape[-1]
+    i, j = _projection_indices(projection, dim)
+    low, high = (
+        _projected_domain((states,), projection, dim)
+        if bounds is None
+        else tuple(jnp.asarray(bound) for bound in bounds)
+    )
+    grid_x, grid_y = jnp.meshgrid(
+        jnp.linspace(low[0], high[0], grid_size),
+        jnp.linspace(low[1], high[1], grid_size),
+        indexing="xy",
+    )
+    grid = jnp.stack((grid_x.ravel(), grid_y.ravel()), axis=-1)
+
+    if dim == 2 and {i, j} == {0, 1}:
+        inputs = jnp.zeros((grid.shape[0], dim), dtype=states.dtype)
+        inputs = inputs.at[:, i].set(grid[:, 0]).at[:, j].set(grid[:, 1])
+        context_count = 1
+    else:
+        contexts = _field_contexts(states, max_contexts)
+        inputs = jnp.broadcast_to(
+            contexts[None, :, :], (grid.shape[0], contexts.shape[0], dim)
+        )
+        inputs = inputs.at[:, :, i].set(grid[:, None, 0])
+        inputs = inputs.at[:, :, j].set(grid[:, None, 1])
+        context_count = contexts.shape[0]
+        inputs = inputs.reshape((-1, dim))
+
+    momentum = steering.model.momentum_for_segment(inputs, segment)
+    velocity = steering.drift(time, inputs) + jnp.einsum(
+        "...ij,...j->...i", steering.controlled_metric(time, inputs), momentum
+    )
+    potential = steering.potential.external_value(inputs)
+    velocity = velocity.reshape((grid.shape[0], context_count, dim)).mean(axis=1)
+    potential = potential.reshape((grid.shape[0], context_count)).mean(axis=1)
+    projected_velocity = velocity[:, jnp.asarray((i, j))]
+    speed = jnp.linalg.norm(projected_velocity, axis=-1)
+    grid_shape = grid_x.shape
+    particles = states[:, jnp.asarray((i, j))]
+    return _ShootingFieldData(
+        grid_x=_as_numpy(grid_x),
+        grid_y=_as_numpy(grid_y),
+        velocity_x=_as_numpy(projected_velocity[:, 0].reshape(grid_shape)),
+        velocity_y=_as_numpy(projected_velocity[:, 1].reshape(grid_shape)),
+        speed=_as_numpy(speed.reshape(grid_shape)),
+        potential=_as_numpy(potential.reshape(grid_shape)),
+        particles=_as_numpy(particles),
+    )
+
+
+def _draw_field_potential(ax, field):
+    finite = field.potential[np.isfinite(field.potential)]
+    if not finite.size or np.allclose(finite, finite[0]):
+        return False
+    low, high = np.percentile(finite, (2, 98))
+    if not np.isfinite(low) or not np.isfinite(high) or np.isclose(low, high):
+        low, high = finite.min(), finite.max()
+    if not np.isfinite(low) or not np.isfinite(high) or not high > low:
+        return False
+    ax.contour(
+        field.grid_x,
+        field.grid_y,
+        field.potential,
+        levels=np.linspace(low, high, 8),
+        colors="0.35",
+        linewidths=0.7,
+        alpha=0.8,
+    )
+    return True
+
+
+def _momentum_comparison_data(trajectory, n_particles=None):
+    left = jnp.asarray(trajectory.boundary_momentum_left)
+    right = jnp.asarray(trajectory.boundary_momentum_right)
+    positions = jnp.asarray(trajectory.segment_positions)[1:, 0]
+    times = jnp.asarray(trajectory.segment_times)[1:, 0]
+    if left.shape != right.shape:
+        raise ValueError("boundary momentum arrays must have matching shapes")
+    if left.ndim != 3 or positions.ndim != 3 or times.ndim != 1:
+        raise ValueError("trajectory boundary arrays have invalid shapes")
+    if left.shape[0] != positions.shape[0] or times.shape[0] != left.shape[0]:
+        raise ValueError("trajectory boundary arrays do not match internal segments")
+    if left.shape[1:] != positions.shape[1:]:
+        raise ValueError("boundary momentum and position shapes do not match")
+    count = left.shape[1]
+    if n_particles is None:
+        resolved = count
+    else:
+        resolved = min(int(n_particles), count)
+        if resolved <= 0:
+            raise ValueError("n_particles must be positive")
+    indices = jnp.asarray(np.linspace(0, count - 1, resolved, dtype=int))
+    return times, positions[:, indices], left[:, indices], right[:, indices], indices
+
+
+def _momentum_comparison_domain(positions, projections):
+    points = jnp.concatenate(
+        [
+            positions[..., jnp.asarray(projection)].reshape((-1, 2))
+            for projection in projections
+        ],
+        axis=0,
+    )
+    low, high = points.min(axis=0), points.max(axis=0)
+    padding = jnp.maximum((high - low) * 0.1, 1.0)
+    return low - padding, high + padding
+
+
+def plot_momentum_comparisons(
+    trajectory,
+    *,
+    projections,
+    projection_labels=None,
+    n_particles=None,
+):
+    """Overlay ODE-arrival and predicted momentum at internal boundaries."""
+
+    times, positions, ode_momentum, predicted_momentum, _ = _momentum_comparison_data(
+        trajectory, n_particles
+    )
+    projections = _normalize_field_projections(projections, None, positions.shape[-1])
+    if projection_labels is None:
+        projection_labels = (None,) * len(projections)
+    else:
+        projection_labels = tuple(str(label) for label in projection_labels)
+        if len(projection_labels) != len(projections):
+            raise ValueError("projection_labels must match projections")
+    if not len(times):
+        return {}
+
+    low, high = _momentum_comparison_domain(positions, projections)
+    extent = float(jnp.max(high - low))
+    maximum = float(
+        jnp.max(
+            jnp.linalg.norm(
+                jnp.concatenate((ode_momentum, predicted_momentum), axis=1), axis=-1
+            )
+        )
+    )
+    scale = maximum / max(0.18 * extent, 1e-6) if maximum > 0.0 else 1.0
+    figures = {}
+    with plt.rc_context(PUBLICATION_STYLE):
+        for boundary, time in enumerate(times):
+            panel_count = len(projections)
+            fig, axes = plt.subplots(
+                1,
+                panel_count,
+                figsize=(PUBLICATION_FIGSIZE[0] * panel_count, PUBLICATION_FIGSIZE[1]),
+                constrained_layout=True,
+                squeeze=True,
+            )
+            axes_array = np.atleast_1d(axes)
+            for axis, projection, label in zip(
+                axes_array, projections, projection_labels, strict=True
+            ):
+                i, j = projection
+                points = _as_numpy(positions[boundary][:, (i, j)])
+                ode = _as_numpy(ode_momentum[boundary][:, (i, j)])
+                predicted = _as_numpy(predicted_momentum[boundary][:, (i, j)])
+                # Quiver does not draw zero-length vectors and dense particle
+                # ensembles can make coincident arrows visually indistinguishable.
+                # Keep every selected particle visible at its exact position,
+                # while translucent arrows reveal overlapping momenta.
+                axis.scatter(
+                    points[:, 0],
+                    points[:, 1],
+                    s=5.0,
+                    color="0.2",
+                    alpha=0.28,
+                    linewidths=0.0,
+                    label="particles",
+                    zorder=1,
+                )
+                axis.quiver(
+                    points[:, 0],
+                    points[:, 1],
+                    ode[:, 0],
+                    ode[:, 1],
+                    color="tab:blue",
+                    alpha=0.58,
+                    angles="xy",
+                    scale_units="xy",
+                    scale=scale,
+                    pivot="tail",
+                    label="ODE momentum",
+                    zorder=2,
+                )
+                axis.quiver(
+                    points[:, 0],
+                    points[:, 1],
+                    predicted[:, 0],
+                    predicted[:, 1],
+                    color="tab:orange",
+                    alpha=0.58,
+                    angles="xy",
+                    scale_units="xy",
+                    scale=scale,
+                    pivot="tail",
+                    label="predicted momentum",
+                    zorder=3,
+                )
+                axis.set_xlim(float(low[0]), float(high[0]))
+                axis.set_ylim(float(low[1]), float(high[1]))
+                axis.set_aspect("equal", adjustable="box")
+                _set_labels(axis, projection, None)
+                _style_axis(axis, title=label)
+                _style_legend(axis)
+            boundary_number = boundary + 1
+            fig.suptitle(
+                f"Momentum comparison at shooting boundary {boundary_number} "
+                f"(n={points.shape[0]})"
+            )
+            figures[boundary_number] = (fig, axes)
+    return figures
+
+
+def plot_momentum_discrepancy(trajectory, *, n_particles=None, ax=None):
+    """Plot mean full-state momentum discrepancy at internal boundaries."""
+
+    times, _, ode_momentum, predicted_momentum, _ = _momentum_comparison_data(
+        trajectory, n_particles
+    )
+    discrepancy = jnp.linalg.norm(ode_momentum - predicted_momentum, axis=-1).mean(axis=1)
+    with plt.rc_context(PUBLICATION_STYLE):
+        if ax is None:
+            _, ax = plt.subplots(figsize=PUBLICATION_FIGSIZE, constrained_layout=True)
+        ax.plot(
+            _as_numpy(times),
+            _as_numpy(discrepancy),
+            marker="o",
+            label=r"$E\|\delta_k\|$",
+        )
+        ax.set_xlabel("shooting boundary time")
+        ax.set_ylabel(r"$E\|\delta_k\|$")
+        _style_axis(ax)
+        if len(times):
+            _style_legend(ax)
+        else:
+            ax.text(
+                0.5,
+                0.5,
+                "no internal shooting boundaries",
+                ha="center",
+                va="center",
+                transform=ax.transAxes,
+            )
+        return ax.figure, ax
+
+
+def plot_shooting_network_fields(
+    steering,
+    trajectory,
+    *,
+    projections=None,
+    projection_labels=None,
+    grid_size=25,
+    max_contexts=128,
+):
+    """Plot each shooting network's physical velocity on projected state grids.
+
+    Omitted state coordinates are retained from shooting-boundary particle
+    contexts, and their resulting velocities are averaged at every grid point.
+    The returned mapping is ordered by shooting-segment index and never saves or
+    displays figures.
+    """
+
+    grid_size, max_contexts = int(grid_size), int(max_contexts)
+    if grid_size < 2:
+        raise ValueError("grid_size must be at least 2")
+    if max_contexts <= 0:
+        raise ValueError("max_contexts must be positive")
+
+    segment_positions = jnp.asarray(trajectory.segment_positions)
+    segment_times = jnp.asarray(trajectory.segment_times)
+    if segment_positions.ndim != 4 or not all(segment_positions.shape[:3]):
+        raise ValueError(
+            "trajectory.segment_positions must be nonempty "
+            "(segment, time, batch, dim)"
+        )
+    if segment_times.ndim != 2 or segment_times.shape[:2] != segment_positions.shape[:2]:
+        raise ValueError("trajectory.segment_times must match segment positions")
+    segment_count = segment_positions.shape[0]
+    if segment_count != int(steering.model.num_segments):
+        raise ValueError("trajectory segments do not match the shooting model")
+
+    dim = segment_positions.shape[-1]
+    projections = _normalize_field_projections(
+        projections, getattr(steering, "projection", None), dim
+    )
+    if projection_labels is None:
+        projection_labels = (None,) * len(projections)
+    else:
+        projection_labels = tuple(str(label) for label in projection_labels)
+        if len(projection_labels) != len(projections):
+            raise ValueError("projection_labels must match projections")
+
+    shared_bounds = _shared_field_domain(segment_positions, projections)
+    fields = {}
+    for segment in range(segment_count):
+        states = segment_positions[segment, 0]
+        time = segment_times[segment, 0]
+        fields[segment] = tuple(
+            _shooting_field_data(
+                steering,
+                states,
+                time,
+                segment,
+                projection,
+                grid_size=grid_size,
+                max_contexts=max_contexts,
+                bounds=shared_bounds,
+            )
+            for projection in projections
+        )
+
+    finite_speeds = np.concatenate(
+        [field.speed[np.isfinite(field.speed)] for group in fields.values() for field in group]
+    )
+    speed_max = float(finite_speeds.max()) if finite_speeds.size else 0.0
+    norm = plt.Normalize(0.0, speed_max if speed_max > 0.0 else 1.0)
+    cmap = plt.get_cmap(TIME_COLORMAP)
+    figures = {}
+    with plt.rc_context(PUBLICATION_STYLE):
+        for segment, group in fields.items():
+            panel_count = len(group)
+            fig, axes = plt.subplots(
+                1,
+                panel_count,
+                figsize=(PUBLICATION_FIGSIZE[0] * panel_count, PUBLICATION_FIGSIZE[1]),
+                constrained_layout=True,
+                squeeze=True,
+            )
+            axes_array = np.atleast_1d(axes)
+            for ax, field, projection, label in zip(
+                axes_array, group, projections, projection_labels, strict=True
+            ):
+                denominator = np.where(field.speed > 0.0, field.speed, 1.0)
+                ax.quiver(
+                    field.grid_x,
+                    field.grid_y,
+                    field.velocity_x / denominator,
+                    field.velocity_y / denominator,
+                    field.speed,
+                    cmap=cmap,
+                    norm=norm,
+                    angles="xy",
+                    scale_units="xy",
+                    pivot="tail",
+                )
+                _draw_field_potential(ax, field)
+                ax.scatter(
+                    *field.particles.T,
+                    s=PUBLICATION_TRAJECTORY_MARKER_SIZE,
+                    c="black",
+                    alpha=0.45,
+                    linewidths=0,
+                    label="particles",
+                )
+                _set_labels(ax, projection, None)
+                _style_axis(ax, title=label)
+                ax.set_aspect("equal", adjustable="datalim")
+            scalar_mappable = plt.cm.ScalarMappable(norm=norm, cmap=cmap)
+            scalar_mappable.set_array([])
+            fig.colorbar(scalar_mappable, ax=list(axes_array), label="speed")
+            time = float(_as_numpy(segment_times[segment, 0]))
+            fig.suptitle(f"Shooting network {segment} at t={time:.3f}")
+            figures[segment] = (fig, axes)
+    return figures
 
 
 def save_evaluation_plots(

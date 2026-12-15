@@ -103,6 +103,9 @@ class NonlinearDensitySteering:
                 "momentum_penalty",
                 "grad_norm",
                 "potential_scale",
+                "potential_linear_scale",
+                "potential_internal_scale",
+                "potential_interaction_scale",
                 "dynamics_scale",
                 "momentum_weight",
             )
@@ -181,6 +184,12 @@ class NonlinearDensitySteering:
         x = jnp.asarray(x)
         expected = x.shape[:-1] + (self.control_dim, self.control_dim)
         return self._broadcast_matrix(self.R(t, x), expected, "R(t, x)")
+
+    def optimal_control(self, t, x, p):
+        """Recover u = R^-1 G^T p in the configured control ordering."""
+        x, p = jnp.asarray(x), jnp.asarray(p)
+        projected = jnp.einsum("...ji,...j->...i", self.G_matrix(t, x), p)
+        return jnp.linalg.solve(self.R_matrix(t, x), projected)
 
     def controlled_metric(self, t, x):
         G = self.G_matrix(t, x)

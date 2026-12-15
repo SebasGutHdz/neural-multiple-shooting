@@ -9,15 +9,26 @@ from typing import NamedTuple
 
 import flax.nnx as nnx
 import jax.numpy as jnp
+import matplotlib.pyplot as plt
 import numpy as np
 import optax
 from flax import serialization
 from jax import random
 from tqdm.auto import tqdm
 
-from NMS.evaluation.plotting import save_evaluation_plots
+from NMS.evaluation.plotting import (
+    PUBLICATION_DPI,
+    plot_training_loss,
+    save_evaluation_plots,
+)
+from NMS.SteeringFunctions.potential import PotentialScales
 
-from .objectives import action_sinkhorn_step, momentum_continuity_penalty, momentum_warmup_step
+from .objectives import (
+    action_sinkhorn_step,
+    momentum_continuity_penalty,
+    momentum_warmup_step,
+    relative_momentum_interface_defect,
+)
 from .transport import empirical_w2_exact, ot_barycentric_targets, sinkhorn_divergence
 
 TRAIN_STEP_NAMES = (
@@ -44,9 +55,13 @@ METRIC_COLUMNS = (
     "kinetic_integral",
     "potential_integral",
     "interface_defect",
+    "relative_interface_defect",
     "terminal_penalty",
     "momentum_penalty",
     "potential_scale",
+    "potential_linear_scale",
+    "potential_internal_scale",
+    "potential_interaction_scale",
     "dynamics_scale",
     "momentum_weight",
     "train_loss",
@@ -59,6 +74,28 @@ METRIC_COLUMNS = (
     "train_momentum_penalty",
     "train_grad_norm",
     "dropped_train_samples",
+)
+
+TRAINING_HISTORY_COLUMNS = (
+    "epoch",
+    "batch_index",
+    "global_step",
+    "loss",
+    "action",
+    "terminal_penalty",
+    "momentum_penalty",
+    "terminal_sinkhorn",
+    "momentum_continuity",
+    "terminal_weight",
+    "momentum_weight",
+    "kinetic_integral",
+    "potential_integral",
+    "grad_norm",
+    "potential_scale",
+    "potential_linear_scale",
+    "potential_internal_scale",
+    "potential_interaction_scale",
+    "dynamics_scale",
 )
 
 
@@ -82,7 +119,7 @@ def _config_get(config, name, default=None):
 
 def _optimizer(model, config, steps):
     schedule = optax.cosine_decay_schedule(
-        config.learning_rate, max(1, int(0.8 * steps)), alpha=0.1
+        config.learning_rate, max(1, int(0.8 * steps)), alpha=0.01
     )
     transform = optax.chain(
         optax.clip_by_global_norm(config.clip_norm),
@@ -102,8 +139,32 @@ def _training_batches(config):
 def _continuation_schedules(config, total_updates):
     potential_steps = max(1, int(total_updates * config.potential_continuation_fraction))
     dynamics_steps = max(1, int(total_updates * config.dynamics_continuation_fraction))
-    potential_schedule = optax.linear_schedule(0.0, 1.0, potential_steps)
-    dynamics_schedule = optax.linear_schedule(0.0, 1.0, dynamics_steps)
+    component_names = ("linear", "internal", "interaction")
+    grouped = any(
+        getattr(config, f"potential_{name}_scale_{edge}") is not None
+        for name in component_names
+        for edge in ("start", "end")
+    )
+    if grouped:
+        schedules = {}
+        for name in component_names:
+            start = getattr(config, f"potential_{name}_scale_start")
+            end = getattr(config, f"potential_{name}_scale_end")
+            schedules[name] = optax.linear_schedule(
+                0.0 if start is None else start,
+                1.0 if end is None else end,
+                potential_steps,
+            )
+
+        def potential_schedule(step):
+            return PotentialScales(*(schedules[name](step) for name in component_names))
+    else:
+        potential_schedule = optax.linear_schedule(0.0, 1.0, potential_steps)
+    dynamics_schedule = optax.linear_schedule(
+        config.dynamics_scale_start,
+        config.dynamics_scale_end,
+        dynamics_steps,
+    )
     momentum_schedule = optax.linear_schedule(
         config.momentum_weight_start,
         config.momentum_weight_end,
@@ -238,9 +299,16 @@ def save_training_checkpoint(
     return path
 
 
-def load_training_checkpoint(steering, optimizer, path, *, steps_per_epoch):
+def load_training_checkpoint(
+    steering,
+    optimizer,
+    path,
+    *,
+    steps_per_epoch,
+):
     path = Path(path)
     metadata = json.loads((path / "metadata.json").read_text())
+    training = metadata.get("training", {})
     steering.load_checkpoint(path)
     _restore_optimizer(optimizer, path)
     steering.warmup_history = list(
@@ -250,7 +318,6 @@ def load_training_checkpoint(steering, optimizer, path, *, steps_per_epoch):
         key: list(values)
         for key, values in metadata.get("history", steering.history).items()
     }
-    training = metadata.get("training", {})
     if "steering_key" in training:
         steering.key = jnp.asarray(training["steering_key"], dtype=jnp.uint32)
     epoch_state_path = path / "epoch_state.npz"
@@ -319,10 +386,28 @@ def _finite_values(step, values):
         raise FloatingPointError(f"non-finite diagnostic at step {step}: {values}")
 
 
+def _potential_scale_values(potential_scale):
+    if isinstance(potential_scale, PotentialScales):
+        linear, internal, interaction = map(float, potential_scale)
+        return {
+            "potential_scale": max(linear, internal, interaction),
+            "potential_linear_scale": linear,
+            "potential_internal_scale": internal,
+            "potential_interaction_scale": interaction,
+        }
+    scale = float(potential_scale)
+    return {
+        "potential_scale": scale,
+        "potential_linear_scale": scale,
+        "potential_internal_scale": scale,
+        "potential_interaction_scale": scale,
+    }
+
+
 def _train_metric_values(outputs, potential_scale, dynamics_scale, momentum_weight):
     values = {name: float(value) for name, value in zip(TRAIN_STEP_NAMES, outputs, strict=True)}
+    values |= _potential_scale_values(potential_scale)
     values |= {
-        "potential_scale": float(potential_scale),
         "dynamics_scale": float(dynamics_scale),
         "momentum_weight": float(momentum_weight),
     }
@@ -364,6 +449,7 @@ def _evaluate_fixed(steering, source, target, potential_scale, dynamics_scale, m
         endpoint_geometry=steering.endpoint_geometry,
     )
     interface_defect = momentum_continuity_penalty(trajectory)
+    relative_interface_defect = relative_momentum_interface_defect(trajectory)
     terminal_penalty = steering.train_config.sinkhorn.terminal_weight * terminal
     momentum_penalty = momentum_weight * interface_defect
     loss = action + terminal_penalty + momentum_penalty
@@ -378,9 +464,14 @@ def _evaluate_fixed(steering, source, target, potential_scale, dynamics_scale, m
         "kinetic_integral": float(kinetic),
         "potential_integral": float(potential),
         "interface_defect": float(interface_defect),
+        "relative_interface_defect": (
+            None
+            if relative_interface_defect is None
+            else float(relative_interface_defect)
+        ),
         "terminal_penalty": float(terminal_penalty),
         "momentum_penalty": float(momentum_penalty),
-        "potential_scale": float(potential_scale),
+        **_potential_scale_values(potential_scale),
         "dynamics_scale": float(dynamics_scale),
         "momentum_weight": float(momentum_weight),
         "trajectory": trajectory,
@@ -397,6 +488,118 @@ def _append_metrics(path, row):
         if not exists:
             writer.writeheader()
         writer.writerow({name: row.get(name, "") for name in METRIC_COLUMNS})
+
+
+def _training_history_row(
+    steering,
+    values,
+    *,
+    epoch,
+    batch_index,
+    global_step,
+):
+    return {
+        "epoch": int(epoch),
+        "batch_index": int(batch_index),
+        "global_step": int(global_step),
+        "terminal_weight": float(steering.train_config.sinkhorn.terminal_weight),
+        **values,
+    }
+
+
+def _append_training_history(path, row):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    exists = path.exists()
+    with path.open("a", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=TRAINING_HISTORY_COLUMNS,
+            extrasaction="ignore",
+        )
+        if not exists:
+            writer.writeheader()
+        writer.writerow({name: row.get(name, "") for name in TRAINING_HISTORY_COLUMNS})
+
+
+def _write_training_history(path, steering, steps_per_epoch):
+    history = steering.history
+    count = len(history.get("loss", ()))
+    required = (
+        "action",
+        "terminal_penalty",
+        "momentum_penalty",
+        "terminal_sinkhorn",
+        "momentum_continuity",
+        "momentum_weight",
+        "kinetic_integral",
+        "potential_integral",
+        "grad_norm",
+        "potential_scale",
+        "potential_linear_scale",
+        "potential_internal_scale",
+        "potential_interaction_scale",
+        "dynamics_scale",
+    )
+    lengths = {name: len(history.get(name, ())) for name in required}
+    if any(length != count for length in lengths.values()):
+        raise ValueError(
+            "checkpoint training history has inconsistent lengths; "
+            f"loss={count}, components={lengths}"
+        )
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=TRAINING_HISTORY_COLUMNS)
+        writer.writeheader()
+        for index in range(count):
+            values = {
+                name: series[index]
+                for name, series in history.items()
+                if index < len(series)
+            }
+            writer.writerow(
+                {
+                    name: value
+                    for name, value in _training_history_row(
+                        steering,
+                        values,
+                        epoch=index // steps_per_epoch + 1,
+                        batch_index=index % steps_per_epoch + 1,
+                        global_step=index + 1,
+                    ).items()
+                    if name in TRAINING_HISTORY_COLUMNS
+                }
+            )
+
+
+def _normalize_component_scale_history(history, count):
+    fallback = list(history.get("potential_scale", ()))
+    for name in (
+        "potential_linear_scale",
+        "potential_internal_scale",
+        "potential_interaction_scale",
+    ):
+        values = list(history.get(name, ()))
+        if len(values) > count:
+            raise ValueError(
+                f"checkpoint training history {name} has {len(values)} values "
+                f"for {count} completed steps"
+            )
+        if len(values) < count:
+            missing = count - len(values)
+            values = fallback[:missing] + values
+        history[name] = values
+
+
+def _save_training_loss_plot(history, path):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    figure, _ = plot_training_loss(history)
+    figure.savefig(path, dpi=PUBLICATION_DPI, bbox_inches="tight")
+    plt.close(figure)
+    return path
 
 
 def _prepare_training_state(
@@ -511,6 +714,7 @@ def fit(
     checkpoint_config=None,
 ):
     config = steering.train_config
+    output_dir = Path(output_dir) if output_dir is not None else None
     steps_per_epoch = _training_batches(config)
     if steps_per_epoch <= 0:
         raise ValueError("training split does not contain any full batches")
@@ -532,6 +736,23 @@ def fit(
         total_steps,
         steps_per_epoch,
     )
+    if len(steering.history.get("loss", ())) != global_step:
+        raise ValueError(
+            "checkpoint training history length does not match global_step: "
+            f"{len(steering.history.get('loss', ()))} != {global_step}"
+        )
+    _normalize_component_scale_history(steering.history, global_step)
+    if output_dir is not None:
+        _write_training_history(
+            output_dir / "training_history.csv",
+            steering,
+            steps_per_epoch,
+        )
+        if global_step >= total_steps and global_step:
+            _save_training_loss_plot(
+                steering.history,
+                output_dir / "figures" / "training_loss.png",
+            )
     if global_step >= total_steps:
         return steering.history
 
@@ -550,7 +771,6 @@ def fit(
     if checkpoint_every < 0:
         raise ValueError("checkpoint save_every cannot be negative")
 
-    output_dir = Path(output_dir) if output_dir is not None else None
     potential_schedule, dynamics_schedule, momentum_schedule = _continuation_schedules(
         config, total_steps
     )
@@ -602,6 +822,17 @@ def fit(
             batch_index += 1
             global_step += 1
             progress.update(1)
+            if output_dir is not None:
+                _append_training_history(
+                    output_dir / "training_history.csv",
+                    _training_history_row(
+                        steering,
+                        values,
+                        epoch=epoch,
+                        batch_index=batch_index,
+                        global_step=global_step,
+                    ),
+                )
 
             if (
                 output_dir is not None
@@ -654,7 +885,7 @@ def fit(
         potential_scale = potential_schedule(max(0, global_step - 1))
         dynamics_scale = dynamics_schedule(max(0, global_step - 1))
         momentum_weight = momentum_schedule(max(0, global_step - 1))
-        should_plot = epoch % plot_every == 0 or global_step == total_steps
+        should_plot = epoch % plot_every == 0
         if output_dir is not None and should_plot:
             _, evaluation = _metric_row(
                 steering,
@@ -678,21 +909,28 @@ def fit(
                 figures_dir=output_dir / "figures" / tag,
                 tag=tag,
             )
-            if global_step == total_steps:
-                save_training_checkpoint(
-                    steering,
-                    optimizer,
-                    output_dir / "checkpoints" / f"step_{global_step:06d}",
-                    epoch=epoch,
-                    batch_index=batch_index,
-                    global_step=global_step,
-                    total_steps=total_steps,
-                    steps_per_epoch=steps_per_epoch,
-                    data_metadata=data.metadata,
-                    epoch_rows=epoch_rows,
-                    source_permutation=source_permutation,
-                    target_permutation=target_permutation,
-                )
+
+        if output_dir is not None and (should_plot or global_step == total_steps):
+            _save_training_loss_plot(
+                steering.history,
+                output_dir / "figures" / "training_loss.png",
+            )
+
+        if output_dir is not None and global_step == total_steps:
+            save_training_checkpoint(
+                steering,
+                optimizer,
+                output_dir / "checkpoints" / f"step_{global_step:06d}",
+                epoch=epoch,
+                batch_index=batch_index,
+                global_step=global_step,
+                total_steps=total_steps,
+                steps_per_epoch=steps_per_epoch,
+                data_metadata=data.metadata,
+                epoch_rows=epoch_rows,
+                source_permutation=source_permutation,
+                target_permutation=target_permutation,
+            )
 
         if global_step < total_steps:
             epoch += 1

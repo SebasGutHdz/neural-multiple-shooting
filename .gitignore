@@ -16,3 +16,9 @@ figures/
 *.npy
 *.npz
 .DS_Store
+
+# Local research artifacts (not distributed)
+results_git/
+paper/
+examples/prev_notebooks/
+.claude/
