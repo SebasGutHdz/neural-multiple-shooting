@@ -33,6 +33,8 @@ nms-evaluate problem=stunnel_congestion checkpoint_path=/path/to/checkpoint --an
 evaluate-obs-avoid outputs/vneck_entropy/YYYY-MM-DD/HH-MM-SS-ffffff
 CUDA_VISIBLE_DEVICES=0 evaluate-two-unicycle \
   outputs/two_unicycle/2026-09-30/12-59-37-295976 --n-samples 5000
+evaluate-consistency outputs/vneck_entropy/YYYY-MM-DD/HH-MM-SS-ffffff \
+  --greedy --sensitivity 16 --curl --snapshots
 pytest
 ```
 
@@ -67,6 +69,19 @@ Autumn-colored particle clouds and at most 100 complete trajectories. Pass
 --n-samples, --n-ode-steps, or --animate to override the sample count, the ODE
 steps per shooting interval, or to additionally write an all-sample
 particle-evolution GIF.
+
+`evaluate-consistency` checks how well the shooting intervals of a completed run
+fit together; it only evaluates the trained model. In the ordinary rollout, the
+momentum is recomputed from the particles' current positions at every interior
+shooting time. The replay keeps integrating instead, without recomputing, and
+reports how far it ends up from the ordinary rollout. Optional diagnostics:
+`--greedy` removes interior recomputations one at a time, `--sensitivity N`
+measures how strongly the terminal positions of N probe particles respond to a
+momentum perturbation (with and without the later recomputations), `--curl`
+measures how far each momentum network is from a gradient field, and
+`--snapshots` draws ordinary and replay particles side by side. Use
+`--snapshots-only` for just that figure. Pass the run directory, as for
+`evaluate-obs-avoid`; results go to `consistency/` inside it as JSON and figures.
 
 ## Momentum model
 

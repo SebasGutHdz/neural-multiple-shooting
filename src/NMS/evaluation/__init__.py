@@ -1,4 +1,14 @@
 from .animate import save_particle_evolution, save_particle_transition
+from .consistency import (
+    curl_ratio,
+    greedy_interface_removal,
+    momentum_sensitivity,
+    plot_greedy_removal,
+    plot_replay_deviation,
+    plot_sensitivity,
+    replay_comparison,
+    replay_mask,
+)
 from .diagnostics import (
     evaluate_obstacle_avoidance,
     evaluate_steering,
@@ -35,6 +45,14 @@ from .unicycle import (
 )
 
 __all__ = [
+    "curl_ratio",
+    "greedy_interface_removal",
+    "momentum_sensitivity",
+    "plot_greedy_removal",
+    "plot_replay_deviation",
+    "plot_sensitivity",
+    "replay_comparison",
+    "replay_mask",
     "empirical_w2_exact",
     "evaluate_obstacle_avoidance",
     "evaluate_steering",

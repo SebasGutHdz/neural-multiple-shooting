@@ -114,6 +114,27 @@ def _save_figure(figure, path):
     return path
 
 
+def obstacle_plot_kwargs(config):
+    """Obstacle geometry of the run, for the plotting functions' obstacle_* arguments.
+
+    Returns an empty dict (plotting defaults) when the run config has no
+    obstacle term, including configs without a ``problem.potential`` section.
+    """
+
+    for term in OmegaConf.select(config, "problem.potential.linear", default=None) or ():
+        if term.name == "two_unicycle_gaussian_obstacle":
+            kwargs = OmegaConf.to_container(term.get("kwargs", {}) or {}, resolve=True)
+            out = {}
+            if "centers" in kwargs:
+                out["obstacle_centers"] = tuple(tuple(map(float, c)) for c in kwargs["centers"])
+            if "radius" in kwargs:
+                out["obstacle_radius"] = float(kwargs["radius"])
+            if "sharpness" in kwargs:
+                out["obstacle_sharpness"] = float(kwargs["sharpness"])
+            return out
+    return {}
+
+
 def evaluate_run(
     run_directory,
     *,
@@ -144,15 +165,16 @@ def evaluate_run(
         result["target_samples"],
         d_safe=0.5,
     )
+    obstacles = obstacle_plot_kwargs(config)
     summary = dict(diagnostics["summary"])
     if "w2" in result:
         summary["joint_w2"] = result["w2"]
 
     figures = {
         "trajectories": plot_two_unicycle_trajectories(
-            result["trajectory"], result["target_samples"]
+            result["trajectory"], result["target_samples"], **obstacles
         )[0],
-        "snapshots": plot_two_unicycle_snapshots(result["trajectory"])[0],
+        "snapshots": plot_two_unicycle_snapshots(result["trajectory"], **obstacles)[0],
         "inter_agent_distance": plot_inter_agent_distance(diagnostics)[0],
         "branch_occupancy": plot_branch_occupancy(diagnostics)[0],
         "controls": plot_two_unicycle_controls(result["trajectory"], diagnostics)[0],
