@@ -1,9 +1,4 @@
-<div align="center">
 
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/two_unicycle_static.svg">
-  <img src=".github/assets/two_unicycle.svg" width="100%" alt="Two populations of unicycle robots take turns through the gap between two obstacles and stretch along their direction of travel">
-</picture>
 
 # Neural Multiple Shooting
 
@@ -13,6 +8,13 @@
 ![Python 3.11–3.13](https://img.shields.io/badge/python-3.11%E2%80%933.13-3776AB)
 ![JAX · Flax NNX](https://img.shields.io/badge/JAX-Flax%20NNX-0A84FF)
 [![License: MIT](https://img.shields.io/badge/license-MIT-8E8E93)](LICENSE)
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/two_unicycle_static.svg">
+  <img src=".github/assets/two_unicycle.svg" width="100%" alt="Two populations of unicycle robots take turns through the gap between two obstacles and stretch along their direction of travel">
+</picture>
 
 <sub>Two populations of unicycle robots cross the gap between two obstacles. They repel each other, so they take turns: blue first, then orange.<br>
 An entropy term stretches each population along its direction of travel.<br>
