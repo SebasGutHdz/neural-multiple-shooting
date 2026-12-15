@@ -2,7 +2,7 @@
 
 # Neural Multiple Shooting
 
-**Optimal transport of particle clouds under nonlinear dynamics, obstacles, and interactions.**
+** Lagrangian Optimal Transport under Nonlinear Control-Affine Dynamics.**
 
 [![CI](https://github.com/SebasGutHdz/neural-multiple-shooting/actions/workflows/ci.yml/badge.svg)](https://github.com/SebasGutHdz/neural-multiple-shooting/actions/workflows/ci.yml)
 ![Python 3.11–3.13](https://img.shields.io/badge/python-3.11%E2%80%933.13-3776AB)
