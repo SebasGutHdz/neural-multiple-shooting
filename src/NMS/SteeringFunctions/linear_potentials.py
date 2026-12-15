@@ -8,6 +8,8 @@ import jax
 import jax.numpy as jnp
 from jax import nn
 
+from .two_unicycle import TwoUnicycleGaussianObstacle
+
 
 class DifferentiablePotential:
     def grad(self, x):
@@ -67,6 +69,40 @@ class GMMObstacle(DifferentiablePotential):
     def __call__(self, x):
         distances = jnp.linalg.norm(jnp.asarray(x)[..., None, :] - self.centers, axis=-1)
         return jnp.sum(nn.softplus((self.radius - distances) * self.sharpness), axis=-1)
+
+
+class GaussianMixtureObstacle(DifferentiablePotential):
+    """Unnormalized Gaussian obstacle bumps centered at fixed states."""
+
+    def __init__(
+        self,
+        centers: Sequence[Sequence[float]],
+        sigma: float = 0.75,
+        amplitude: float = 1.0,
+    ):
+        centers = jnp.asarray(centers)
+        if centers.ndim != 2 or centers.shape[0] == 0 or centers.shape[1] == 0:
+            raise ValueError("Gaussian-mixture centers must have shape (count, dim)")
+        if sigma <= 0.0:
+            raise ValueError("Gaussian-mixture sigma must be positive")
+        if amplitude < 0.0:
+            raise ValueError("Gaussian-mixture amplitude must be nonnegative")
+        self.centers = centers
+        self.sigma = float(sigma)
+        self.amplitude = float(amplitude)
+
+    def __call__(self, x):
+        x = jnp.asarray(x)
+        if x.ndim == 0 or x.shape[-1] != self.centers.shape[-1]:
+            raise ValueError(
+                "Gaussian-mixture states must have final dimension "
+                f"{self.centers.shape[-1]}"
+            )
+        centers = self.centers.astype(x.dtype)
+        squared_distance = jnp.sum((x[..., None, :] - centers) ** 2, axis=-1)
+        return self.amplitude * jnp.sum(
+            jnp.exp(-0.5 * squared_distance / self.sigma**2), axis=-1
+        )
 
 
 class SmoothCoulombPotential(DifferentiablePotential):
@@ -135,6 +171,8 @@ LINEAR_POTENTIALS = {
     "stunnel": STunnelObstacle,
     "vneck": VNeckObstacle,
     "gmm_obstacle": GMMObstacle,
+    "gaussian_mixture_obstacle": GaussianMixtureObstacle,
+    "two_unicycle_gaussian_obstacle": TwoUnicycleGaussianObstacle,
     "coulomb": SmoothCoulombPotential,
     "fixed_center_three_body": FixedCenterThreeBodyPotential,
 }

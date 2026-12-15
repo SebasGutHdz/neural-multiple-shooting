@@ -17,11 +17,14 @@ from omegaconf import OmegaConf
 from NMS.problems import get_config_dir, load_config
 
 
-def compose_cli_config():
+def compose_cli_config(overrides=None):
     with initialize_config_dir(
         version_base=None, config_dir=str(get_config_dir())
     ):
-        return compose(config_name="train", overrides=sys.argv[1:])
+        return compose(
+            config_name="train",
+            overrides=sys.argv[1:] if overrides is None else overrides,
+        )
 
 
 def _safe_path_segment(value):
@@ -57,8 +60,16 @@ def resolve_problem_config(config):
     """Replace the CLI problem name with its repository YAML mapping."""
     resolved = load_config(str(config.problem))
     for key, value in config.items():
-        if key != "problem":
+        if key == "model":
+            model_overrides = {
+                name: item for name, item in value.items() if item is not None
+            }
+            resolved.problem.model = OmegaConf.merge(
+                resolved.problem.model, model_overrides
+            )
+        elif key != "problem":
             resolved[key] = value
+    resolved.pop("model", None)
     return resolved
 
 

@@ -6,6 +6,8 @@ import jax
 import jax.numpy as jnp
 from jax import random
 
+from .two_unicycle import TwoUnicycleGaussianRepulsion
+
 
 class CongestionPotential:
     def __init__(self, offset: float = 1.0):
@@ -20,7 +22,10 @@ class CongestionPotential:
         return jax.grad(lambda value: jnp.sum(self(value, key=key)))(jnp.asarray(x))
 
 
-INTERACTION_POTENTIALS = {"congestion": CongestionPotential}
+INTERACTION_POTENTIALS = {
+    "congestion": CongestionPotential,
+    "two_unicycle_gaussian_repulsion": TwoUnicycleGaussianRepulsion,
+}
 
 
 def build_interaction_potential(name: str, **kwargs):

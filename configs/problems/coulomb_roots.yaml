@@ -12,8 +12,8 @@ target:
   mean: [0.5, 0.8660254, -0.5, 0.8660254, -1.0, 0.0, -0.5, -0.8660254, 0.5, -0.8660254, 1.0, 0.0]
   std: 0.1
 model:
-  num_shooting_nets: 7
-  width: 32
+  num_shooting_nets: 10
+  width: 64
   depth: 2
 dynamics:
   drift: {name: zero}
@@ -30,4 +30,5 @@ potential:
         coulomb_constant: 1.0
         particle_dim: 2
   internal: []
+  
   interaction: []

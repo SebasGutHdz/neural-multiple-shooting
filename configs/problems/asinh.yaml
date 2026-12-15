@@ -9,16 +9,16 @@ source:
   std: 0.60
 target:
   kind: gaussian
-  mean: [1.20]
+  mean: [1.1]
   std: 0.35
 model:
-  num_shooting_nets: 5
+  num_shooting_nets: 1
   width: 64
   depth: 2
 dynamics:
   drift:
     name: asinh
-    kwargs: {kappa: 0.7}
+    kwargs: {kappa: 2.0}
   control: {name: asinh}
   metric: {name: identity}
 potential:

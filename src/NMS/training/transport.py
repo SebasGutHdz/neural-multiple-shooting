@@ -47,6 +47,7 @@ def _online_cost(endpoint_geometry, dim):
     definitions = {
         "squared_euclidean": (None, ()),
         "unicycle_s1_r2": (3, (0,)),
+        "two_unicycle_s1_r2": (6, (0, 3)),
     }
     try:
         expected_dim, periodic_indices = definitions[name]
@@ -210,5 +211,9 @@ def empirical_w2_exact(x, y, *, endpoint_geometry=None):
     endpoint_geometry = _resolve_geometry(endpoint_geometry)
     source_weights, target_weights = ot.unif(x.shape[0]), ot.unif(y.shape[0])
     cost = np.asarray(endpoint_geometry.cost_matrix(x, y))
-    squared = float(ot.emd2(source_weights, target_weights, cost, numItermax=200_000))
+    # The network-simplex solver needs far more than 2e5 iterations to converge
+    # for 1e4 samples; an unconverged solve overestimates W2.
+    squared = float(
+        ot.emd2(source_weights, target_weights, cost, numItermax=100_000_000)
+    )
     return squared, float(np.sqrt(max(squared, 0.0)))

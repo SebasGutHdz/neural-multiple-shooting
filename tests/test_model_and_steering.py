@@ -6,11 +6,23 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import optax
+import pytest
 from jax import random
 
 import NMS.training.trainer as trainer_module
-from NMS import ModelConfig, NonlinearDensitySteering, Potential, SegmentedMomentumMLP
-from NMS.config import CheckpointConfig, EvaluationConfig, SinkhornConfig, SolverConfig, TrainConfig
+from NMS import (
+    ModelConfig,
+    NonlinearDensitySteering,
+    Potential,
+    SegmentedMomentumMLP,
+)
+from NMS.config import (
+    CheckpointConfig,
+    EvaluationConfig,
+    SinkhornConfig,
+    SolverConfig,
+    TrainConfig,
+)
 from NMS.training import action_sinkhorn_step, momentum_warmup_step
 from NMS.training.trainer import build_data_split
 
@@ -273,6 +285,35 @@ def test_epoch_fit_uses_epochs_times_full_batches(tmp_path):
     assert rows[0]["total_steps"] == "4"
     assert rows[0]["steps_per_epoch"] == "2"
     assert rows[0]["dropped_train_samples"] == "2"
+    training_rows = list(csv.DictReader((tmp_path / "training_history.csv").open()))
+    assert [row["global_step"] for row in training_rows] == ["1", "2", "3", "4"]
+    assert [row["epoch"] for row in training_rows] == ["1", "1", "2", "2"]
+    assert [row["batch_index"] for row in training_rows] == ["1", "2", "1", "2"]
+    for row in training_rows:
+        assert float(row["loss"]) == pytest.approx(
+            float(row["action"])
+            + float(row["terminal_penalty"])
+            + float(row["momentum_penalty"])
+        )
+        assert float(row["terminal_penalty"]) == pytest.approx(
+            float(row["terminal_weight"]) * float(row["terminal_sinkhorn"])
+        )
+        assert float(row["momentum_penalty"]) == pytest.approx(
+            float(row["momentum_weight"]) * float(row["momentum_continuity"])
+        )
+        assert row["terminal_sinkhorn"]
+        assert row["momentum_continuity"]
+        assert row["terminal_weight"]
+        assert row["momentum_weight"]
+        assert row["kinetic_integral"]
+        assert row["potential_integral"]
+        assert row["grad_norm"]
+        assert row["potential_scale"]
+        assert row["potential_linear_scale"]
+        assert row["potential_internal_scale"]
+        assert row["potential_interaction_scale"]
+        assert row["dynamics_scale"]
+    assert (tmp_path / "figures" / "training_loss.png").is_file()
     assert (tmp_path / "figures" / "epoch_0001" / "epoch_0001_trajectories.png").is_file()
     assert (tmp_path / "figures" / "epoch_0002" / "epoch_0002_trajectories.png").is_file()
     checkpoint = tmp_path / "checkpoints" / "step_000004"
@@ -283,7 +324,7 @@ def test_epoch_fit_uses_epochs_times_full_batches(tmp_path):
     assert metadata["training"]["steps_per_epoch"] == 2
 
 
-def test_epoch_fit_respects_plot_frequency_and_plots_final_epoch(tmp_path):
+def test_epoch_fit_respects_plot_frequency_without_forcing_final_epoch(tmp_path):
     steering = small_steering()
     steering.train_config = TrainConfig(
         epochs=3,
@@ -305,9 +346,12 @@ def test_epoch_fit_respects_plot_frequency_and_plots_final_epoch(tmp_path):
     assert (
         tmp_path / "figures" / "epoch_0002" / "epoch_0002_trajectories.png"
     ).is_file()
-    assert (
-        tmp_path / "figures" / "epoch_0003" / "epoch_0003_trajectories.png"
-    ).is_file()
+    assert not (tmp_path / "figures" / "epoch_0003").exists()
+    assert (tmp_path / "figures" / "training_loss.png").is_file()
+    final_checkpoint = tmp_path / "checkpoints" / "step_000006"
+    assert final_checkpoint.is_dir()
+    final_metadata = json.loads((final_checkpoint / "metadata.json").read_text())
+    assert final_metadata["training"]["global_step"] == 6
 
 
 def test_epoch_fit_resumes_mid_epoch_without_repeating_updates(tmp_path):
@@ -350,11 +394,39 @@ def test_epoch_fit_resumes_mid_epoch_without_repeating_updates(tmp_path):
     )
 
     assert len(resumed.history["loss"]) == 4
+    resumed_rows = list(
+        csv.DictReader((tmp_path / "resumed" / "training_history.csv").open())
+    )
+    uninterrupted_rows = list(
+        csv.DictReader((tmp_path / "uninterrupted" / "training_history.csv").open())
+    )
+    assert [row["global_step"] for row in resumed_rows] == ["1", "2", "3", "4"]
+    for resumed_row, uninterrupted_row in zip(
+        resumed_rows, uninterrupted_rows, strict=True
+    ):
+        for name in ("loss", "action", "terminal_penalty", "momentum_penalty"):
+            assert float(resumed_row[name]) == pytest.approx(float(uninterrupted_row[name]))
     source = sample_standard(random.PRNGKey(21), 3)
     assert jnp.allclose(
         uninterrupted.rollout(source).x_final,
         resumed.rollout(source).x_final,
     )
+
+    completed = small_steering()
+    completed.train_config = initial.train_config
+    completed.fit(
+        output_dir=tmp_path / "completed",
+        evaluation_config=EvaluationConfig(n_samples=3, metrics_every=10),
+        checkpoint_config=CheckpointConfig(
+            save_every=100,
+            resume_path=str(tmp_path / "initial" / "checkpoints" / "step_000004"),
+        ),
+    )
+    completed_rows = list(
+        csv.DictReader((tmp_path / "completed" / "training_history.csv").open())
+    )
+    assert [row["global_step"] for row in completed_rows] == ["1", "2", "3", "4"]
+    assert (tmp_path / "completed" / "figures" / "training_loss.png").is_file()
 
 
 def test_continuation_schedule_uses_total_epoch_updates():

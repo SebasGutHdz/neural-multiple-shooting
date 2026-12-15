@@ -12,7 +12,7 @@ target:
   mean: [0.0, -10.0, 0.0, -5.0]
   std: 0.5
 model:
-  num_shooting_nets: 10
+  num_shooting_nets: 15
   width: 32
   depth: 3
 dynamics:
@@ -25,9 +25,9 @@ potential:
     - name: fixed_center_three_body
       coefficient: 1.0
       kwargs:
-        gravitational_constant: 100.0
-        center_mass: 100.0
-        moving_mass: 1.0
+        gravitational_constant: 50.0
+        center_mass: 1.0
+        moving_mass: 100.0
         fixed_position: [0.0, 0.0]
         softening_epsilon: 0.01
   internal: []

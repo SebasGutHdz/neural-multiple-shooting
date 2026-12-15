@@ -4,10 +4,23 @@ experiment: null
 seed: 0
 checkpoint_path: null
 
+# Nullable CLI overrides are merged into the selected problem model.
+#
+# Independent model example (replace the null values in the model block below):
+#   num_shooting_nets: 15
+#   width: 32
+#   depth: 3
+#
+# Each shooting interval has its own complete momentum MLP.
+model:
+  num_shooting_nets: null
+  width: null
+  depth: null
+
 warmup:
   enabled: true
   steps: 500
-  batch_size: 500
+  batch_size: 1024
   ot_epsilon: 0.0
   bridge_std: 0.001
   optimizer:
@@ -16,8 +29,8 @@ warmup:
     weight_decay: 0.0
 
 train:
-  epochs: 2500
-  total_data: 5000
+  epochs: 1500
+  total_data: 10000
   batch_size: 1024
   test_fraction: 0.2
   optimizer:
@@ -27,20 +40,30 @@ train:
   sinkhorn:
     epsilon: 0.01
     max_iterations: 100
-    terminal_weight: 150.0
+    terminal_weight: 250.0
   solver:
     name: euler
     n_sub_steps: 15
   momentum_weight_start: 0.1
   momentum_weight_end: 10.0
-  potential_continuation_fraction: 0.5
+  potential_continuation_fraction: 0.25
   dynamics_continuation_fraction: 0.25
-  log_every: 500
+  # Null component scales preserve the legacy single potential ramp.
+  potential_linear_scale_start: null
+  potential_linear_scale_end: null
+  potential_internal_scale_start: null
+  potential_internal_scale_end: null
+  potential_interaction_scale_start: null
+  potential_interaction_scale_end: null
+  dynamics_scale_start: 0.0
+  dynamics_scale_end: 1.0
+  log_every: 10000
 
 evaluation:
-  n_samples: 1024
-  metrics_every: 250
-  plot_every: 750
+  n_samples: 10000
+  animate: false
+  metrics_every: 1000
+  plot_every: 10000
 
 checkpoint:
   directory: outputs/checkpoints

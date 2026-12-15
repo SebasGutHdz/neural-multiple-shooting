@@ -1,0 +1,47 @@
+name: two_unicycle
+dim: 6
+control_dim: 4
+horizon: 1.0
+projection: [1, 2]
+endpoint_geometry: {name: two_unicycle_s1_r2}
+source:
+  kind: two_unicycle_product_disk
+  centers:
+    - [0.0, 0.0, 0.0]
+    - [0.0, 0.0, 2.0]
+  radius_xy: 0.4
+  theta_half_width: 0.12
+target:
+  kind: two_unicycle_product_disk
+  centers:
+    - [0.0, 7.0, 0.0]
+    - [0.0, 7.0, 2.0]
+  radius_xy: 0.4
+  theta_half_width: 0.12
+model:
+  num_shooting_nets: 25
+  width: 32
+  depth: 3
+dynamics:
+  drift: {name: zero}
+  control: {name: two_unicycle}
+  metric:
+    name: two_unicycle
+    kwargs: {alpha_heading: 1.0}
+potential:
+  seed: 0
+  linear:
+    - name: two_unicycle_gaussian_obstacle
+      coefficient: -10.0
+      kwargs:
+        centers: [[3.0, -0.5], [3.0, 2.5]]
+        radius: 0.75
+        sharpness: 100.0
+  internal:
+    - name: two_unicycle_spatial_entropy
+      coefficient: -7.5
+      kwargs: {bandwidth: 0.3, density_floor: 1.0e-12, landmarks: 256}
+  interaction:
+    - name: two_unicycle_gaussian_repulsion
+      coefficient: -12.5
+      kwargs: {sigma: 0.5}

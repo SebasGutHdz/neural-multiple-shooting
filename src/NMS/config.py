@@ -103,6 +103,14 @@ class TrainConfig:
     momentum_weight_end: float = 10.0
     potential_continuation_fraction: float = 0.5
     dynamics_continuation_fraction: float = 0.25
+    potential_linear_scale_start: float | None = None
+    potential_linear_scale_end: float | None = None
+    potential_internal_scale_start: float | None = None
+    potential_internal_scale_end: float | None = None
+    potential_interaction_scale_start: float | None = None
+    potential_interaction_scale_end: float | None = None
+    dynamics_scale_start: float = 0.0
+    dynamics_scale_end: float = 1.0
     log_every: int = 100
 
     def __post_init__(self) -> None:

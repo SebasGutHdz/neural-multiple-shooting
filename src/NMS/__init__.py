@@ -21,7 +21,7 @@ from .SteeringFunctions.nonlinear_density_steering import (
     NonlinearDensitySteering,
     Trajectory,
 )
-from .SteeringFunctions.potential import Potential, WeightedTerm
+from .SteeringFunctions.potential import Potential, PotentialScales, WeightedTerm
 
 __version__ = "0.1.0"
 
@@ -35,6 +35,7 @@ __all__ = [
     "OptimizerConfig",
     "Potential",
     "PotentialConfig",
+    "PotentialScales",
     "PotentialTermConfig",
     "SegmentedMomentumMLP",
     "SinkhornConfig",

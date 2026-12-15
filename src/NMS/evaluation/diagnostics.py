@@ -6,6 +6,10 @@ import jax
 import jax.numpy as jnp
 from jax import random
 
+from NMS.SteeringFunctions.potential import PotentialScales
+from NMS.training.objectives import relative_momentum_interface_defect
+from NMS.training.transport import sinkhorn_divergence
+
 from .metrics import empirical_w2_exact
 
 
@@ -50,6 +54,112 @@ def solver_diagnostics(steering, trajectory, *, potential_scale=1.0, dynamics_sc
     }
 
 
+def potential_component_integrals(
+    steering, trajectory, *, potential_scale=1.0
+):
+    """Integrate signed linear, internal, and interaction potential terms."""
+
+    shape = trajectory.segment_positions.shape
+    flat_positions = trajectory.segment_positions.reshape((-1,) + shape[2:])
+    components = jax.vmap(steering.potential.components)(flat_positions)
+    scales = (
+        potential_scale
+        if isinstance(potential_scale, PotentialScales)
+        else PotentialScales(potential_scale, potential_scale, potential_scale)
+    )
+    integrals = []
+    for component, scale in zip(components, scales, strict=True):
+        mean = jnp.mean(scale * component, axis=-1).reshape(shape[:2])
+        integrals.append(
+            jnp.sum(jax.vmap(jnp.trapezoid)(mean, trajectory.segment_times))
+        )
+    return PotentialScales(*integrals)
+
+
+def evaluate_obstacle_avoidance(
+    steering,
+    *,
+    n_samples=10_000,
+    n_sub_steps=None,
+    online_sinkhorn_batch_size=1_024,
+    sinkhorn_config=None,
+    key=None,
+    potential_scale=1.0,
+    dynamics_scale=1.0,
+):
+    """Evaluate obstacle-avoidance quantities without constructing dense OT costs."""
+
+    n_samples = int(n_samples)
+    if n_samples <= 0:
+        raise ValueError("n_samples must be positive")
+    if n_sub_steps is not None and int(n_sub_steps) <= 0:
+        raise ValueError("n_sub_steps must be positive")
+    if int(online_sinkhorn_batch_size) <= 0:
+        raise ValueError("online_sinkhorn_batch_size must be positive")
+
+    if key is None:
+        steering.key, key = random.split(steering.key)
+    key_source, key_target, key_rollout = random.split(key, 3)
+    source = steering.sample_mu(key_source, n_samples)
+    target = steering.sample_nu(key_target, n_samples)
+    trajectory = steering.rollout(
+        source,
+        n_sub_steps=n_sub_steps,
+        potential_scale=potential_scale,
+        dynamics_scale=dynamics_scale,
+        key=key_rollout,
+    )
+    kinetic, potential, action = steering.trajectory_action(
+        trajectory, potential_scale, dynamics_scale
+    )
+    components = potential_component_integrals(
+        steering, trajectory, potential_scale=potential_scale
+    )
+    component_total = sum(components)
+    if not bool(
+        jnp.isclose(
+            potential,
+            component_total,
+            rtol=1e-5,
+            atol=1e-6,
+        )
+    ):
+        raise RuntimeError(
+            "potential component integrals do not reproduce the total potential"
+        )
+    if not bool(jnp.isclose(action, kinetic - component_total, rtol=1e-5, atol=1e-6)):
+        raise RuntimeError("action does not match kinetic minus potential components")
+
+    sinkhorn_config = (
+        steering.train_config.sinkhorn
+        if sinkhorn_config is None
+        else sinkhorn_config
+    )
+    terminal_sinkhorn = sinkhorn_divergence(
+        trajectory.x_final,
+        target,
+        sinkhorn_config,
+        endpoint_geometry=steering.endpoint_geometry,
+        online_batch_size=int(online_sinkhorn_batch_size),
+        require_convergence=True,
+    )
+    return {
+        "action": action,
+        "kinetic_integral": kinetic,
+        "potential_integral": potential,
+        "linear_potential_integral": components.linear,
+        "internal_potential_integral": components.internal,
+        "interaction_potential_integral": components.interaction,
+        "terminal_sinkhorn": terminal_sinkhorn,
+        "relative_interface_defect": relative_momentum_interface_defect(
+            trajectory
+        ),
+        "sinkhorn_converged": True,
+        "trajectory": trajectory,
+        "target_samples": target,
+    }
+
+
 def evaluate_steering(
     steering,
     *,
@@ -82,6 +192,7 @@ def evaluate_steering(
         "kinetic_integral": kinetic,
         "potential_integral": potential,
         "action": action,
+        "relative_interface_defect": relative_momentum_interface_defect(trajectory),
         **solver_diagnostics(
             steering,
             trajectory,

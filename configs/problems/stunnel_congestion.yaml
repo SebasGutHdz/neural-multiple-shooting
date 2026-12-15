@@ -6,16 +6,16 @@ projection: [0, 1]
 source:
   kind: gaussian
   mean: [-11.0, -1.0]
-  std: 0.5
+  std: 0.707
   sample_noise: 0.0
 target:
   kind: gaussian
   mean: [11.0, 1.0]
-  std: 0.5
+  std: 0.707
   sample_noise: 0.0
 model:
   num_shooting_nets: 15
-  width: 32
+  width: 64
   depth: 3
 dynamics:
   drift: {name: zero}
@@ -25,10 +25,10 @@ potential:
   seed: 0
   linear:
     - name: stunnel
-      coefficient: -25.0
+      coefficient: -30.0
       kwargs: {}
   internal: []
-  interaction:
+  interaction: 
     - name: congestion
-      coefficient: -2.5
+      coefficient: -0.1
       kwargs: {offset: 1.0}
